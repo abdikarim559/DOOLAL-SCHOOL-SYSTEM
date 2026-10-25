@@ -2118,3 +2118,293 @@ button:disabled, .btn:disabled {
     justify-content: center;
     font-size: 32px;
 }
+
+/* =========================================================
+   P4.2 STUDENT PORTAL STYLING
+   ========================================================= */
+.student-welcome-banner {
+    border-radius: var(--radius-lg);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+}
+@media (max-width: 768px) {
+    .student-welcome-banner > div {
+        flex-direction: column;
+        align-items: flex-start !important;
+    }
+}
+#student-dash-timetable-list .badge,
+#student-dash-marks-list .badge {
+    font-size: var(--text-xs);
+}
+
+/* =========================================================
+   P4.3 TEACHER PORTAL STYLING
+   ========================================================= */
+.teacher-welcome-banner {
+    border-radius: var(--radius-lg);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+}
+@media (max-width: 768px) {
+    .teacher-welcome-banner > div {
+        flex-direction: column;
+        align-items: flex-start !important;
+    }
+}
+.teacher-schedule-item,
+.teacher-subject-item,
+.teacher-mark-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-primary);
+    margin-bottom: 8px;
+    transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.teacher-schedule-item:hover,
+.teacher-subject-item:hover,
+.teacher-mark-item:hover {
+    border-color: #0ea5e9;
+    transform: translateY(-1px);
+}
+.schedule-time-badge {
+    background: rgba(14, 165, 233, 0.15);
+    color: #0284c7;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+/* =========================================================
+   P4.4 IN-APP NOTIFICATIONS STYLING
+   ========================================================= */
+.notification-wrapper {
+    position: relative;
+    display: inline-block;
+}
+
+.bell-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    background: #ef4444;
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 700;
+    min-width: 18px;
+    height: 18px;
+    line-height: 14px;
+    border-radius: 999px;
+    border: 2px solid var(--bg-surface);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 4px;
+    box-sizing: border-box;
+}
+
+.notification-dropdown {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 380px;
+    max-width: calc(100vw - 32px);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+    z-index: 1050;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: notifSlideDown 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes notifSlideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.notification-dropdown-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    background: var(--bg-elevated);
+    border-bottom: 1px solid var(--border-primary);
+}
+
+.notif-header-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--text-sm);
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.notif-badge-pill {
+    background: rgba(99, 102, 241, 0.15);
+    color: #6366f1;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+}
+
+.notif-mark-all-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    transition: background 0.15s, color 0.15s;
+}
+
+.notif-mark-all-btn:hover {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+}
+
+.notification-list {
+    max-height: 380px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+}
+
+.notification-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border-primary);
+    cursor: pointer;
+    transition: background 0.15s ease;
+    text-align: left;
+    position: relative;
+}
+
+.notification-item:hover {
+    background: var(--bg-elevated);
+}
+
+.notification-item.unread {
+    background: rgba(99, 102, 241, 0.05);
+    border-left: 3px solid #6366f1;
+}
+
+.notification-item.read {
+    opacity: 0.82;
+}
+
+.notif-icon-box {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+}
+
+.notif-icon-notice { background: rgba(245, 158, 11, 0.15); color: #f59e0b; }
+.notif-icon-marks { background: rgba(16, 185, 129, 0.15); color: #10b981; }
+.notif-icon-attendance { background: rgba(14, 165, 233, 0.15); color: #0ea5e9; }
+.notif-icon-exam { background: rgba(168, 85, 247, 0.15); color: #a855f7; }
+.notif-icon-system { background: rgba(100, 116, 139, 0.15); color: #64748b; }
+
+.notif-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.notif-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 0 0 2px 0;
+    line-height: 1.3;
+}
+
+.notif-message {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin: 0;
+    line-height: 1.4;
+    word-break: break-word;
+}
+
+.notif-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.notif-action-btn {
+    opacity: 0;
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    padding: 4px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: opacity 0.15s, color 0.15s;
+}
+
+.notification-item:hover .notif-action-btn {
+    opacity: 1;
+}
+
+.notif-action-btn:hover {
+    color: #6366f1;
+}
+
+.notif-empty-state {
+    padding: 32px 16px;
+    text-align: center;
+    color: var(--text-muted);
+}
+
+.notif-empty-state i {
+    font-size: 32px;
+    margin-bottom: 8px;
+    display: block;
+    opacity: 0.5;
+}
+
+.notif-empty-state p {
+    font-size: var(--text-sm);
+    margin: 0;
+}
+
+.notification-dropdown-footer {
+    padding: 8px 16px;
+    background: var(--bg-elevated);
+    border-top: 1px solid var(--border-primary);
+    text-align: center;
+    font-size: 11px;
+    color: var(--text-muted);
+}
+

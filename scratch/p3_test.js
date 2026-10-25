@@ -58,7 +58,7 @@ async function runTests() {
     console.log('====================================================\n');
 
     await mongoose.connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/school_management');
-    const { User, Student, Teacher, Class, Subject, Attendance, Setting, TimetableSlot, Notice } = require('../backend/database');
+    const { User, Student, Teacher, Class, Subject, Attendance, Setting, TimetableSlot, Notice, ClassSubject, AcademicYear } = require('../backend/database');
 
     // 1. Setup Auth Tokens
     const adminUser = await User.findOne({ username: 'admin' });
@@ -146,6 +146,19 @@ async function runTests() {
         code: 'ALG-P3-101',
         status: 'active'
     });
+
+    // P4.3 Attendance RBAC compatibility: assign teacher1 to GRADE 10 class
+    const grade10Class = await Class.findOne({ name: 'GRADE 10' });
+    const ay = await AcademicYear.findOne();
+    let p3CS = null;
+    if (grade10Class && ay) {
+        p3CS = await ClassSubject.create({
+            class_id: grade10Class._id,
+            subject_id: subject1._id,
+            teacher_id: teacher1._id,
+            academic_year_id: ay._id
+        });
+    }
 
     // Clean any prior P3 test attendance, timetables, notices
     await Attendance.deleteMany({ student_id: { $in: [student1._id, student2._id] } });
@@ -515,6 +528,8 @@ async function runTests() {
     assert(deleteNoticeRes.status === 200, 'DELETE /api/notices/:id deletes notice successfully');
 
     console.log('\n--- CLEANUP OF TEST RECORDS ---');
+    if (p3CS) await ClassSubject.deleteOne({ _id: p3CS._id });
+    await ClassSubject.deleteMany({ teacher_id: { $in: [teacher1._id, teacher2._id] } });
     await Attendance.deleteMany({ student_id: { $in: [student1._id, student2._id] } });
     await TimetableSlot.deleteMany({ class_id: { $in: [class1._id, class2._id] } });
     await Notice.deleteMany({ title: { $regex: /^\[P3_TEST\]/ } });

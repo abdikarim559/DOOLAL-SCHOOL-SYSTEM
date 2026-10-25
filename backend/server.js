@@ -67,7 +67,9 @@ const {
     Mark,
     Setting,
     TimetableSlot,
-    Notice
+    Notice,
+    Notification,
+    ParentStudent
 } = require('./database');
 
 const app = express();
@@ -182,11 +184,11 @@ const baseLimiterOpts = {
     validate: { xForwardedForHeader: false }
 };
 
-// Global API Limiter: 100 requests per 15 minutes per IP
+// Global API Limiter: 1000 requests per 15 minutes per IP
 const apiLimiter = rateLimit({
     ...baseLimiterOpts,
     windowMs: 15 * 60 * 1000,
-    max: 100,
+    max: 1000,
     skip: () => process.env.NODE_ENV === 'test'
 });
 
@@ -577,7 +579,106 @@ const authenticateJWT = (req, res, next) => {
 // Usage: authorizeRoles('admin', 'teacher')
 // Returns 403 if req.user.role is not in the allowed list.
 // ---------------------------------------------------------------------------
-const VALID_ROLES = ['admin', 'teacher', 'student'];
+const VALID_ROLES = ['admin', 'teacher', 'student', 'parent'];
+
+/**
+ * P4.5: Checks if a parent user is authorized to access a given student's records.
+ * Verifies that:
+ * 1. The parent account exists, has role 'parent', and status !== 'inactive'.
+ * 2. A relationship exists between the parent and the student in ParentStudent or user.student_ids.
+ */
+async function isParentAuthorizedForStudent(parentUserId, studentId) {
+    if (!parentUserId || !studentId) return false;
+    try {
+        const parentUser = await User.findById(parentUserId);
+        if (!parentUser || parentUser.role !== 'parent' || parentUser.status === 'inactive') {
+            return false;
+        }
+
+        const sidStr = studentId.toString();
+
+        // 1. Check ParentStudent link
+        const link = await ParentStudent.findOne({
+            parent_user_id: parentUser._id,
+            student_id: sidStr
+        });
+        if (link) return true;
+
+        // 2. Check student_ids array on User model
+        if (Array.isArray(parentUser.student_ids) && parentUser.student_ids.some(id => id.toString() === sidStr)) {
+            return true;
+        }
+
+        return false;
+    } catch (err) {
+        logger.error('Error verifying parent authorization for student', { error: err.message, parentUserId, studentId });
+        return false;
+    }
+}
+
+/**
+ * P4.5: Retrieves all authorized linked students for a parent user.
+ * Returns array of populated student objects with relationship information.
+ */
+async function getLinkedStudentsForParent(parentUserId) {
+    if (!parentUserId) return [];
+    try {
+        const parentUser = await User.findById(parentUserId);
+        if (!parentUser || parentUser.role !== 'parent' || parentUser.status === 'inactive') {
+            return [];
+        }
+
+        // Get from ParentStudent collection
+        const relations = await ParentStudent.find({ parent_user_id: parentUser._id })
+            .populate('student_id', '_id full_name id_number class_name class_id gender contact');
+
+        const studentMap = new Map();
+
+        relations.forEach(rel => {
+            if (rel.student_id) {
+                const s = rel.student_id;
+                const sid = s._id.toString();
+                studentMap.set(sid, {
+                    id: sid,
+                    full_name: s.full_name,
+                    id_number: s.id_number,
+                    class_name: s.class_name,
+                    class_id: s.class_id ? s.class_id.toString() : null,
+                    gender: s.gender,
+                    contact: s.contact,
+                    relationship: rel.relationship || 'Guardian'
+                });
+            }
+        });
+
+        // Also check student_ids on parentUser for backward compatibility
+        if (Array.isArray(parentUser.student_ids) && parentUser.student_ids.length > 0) {
+            for (const sid of parentUser.student_ids) {
+                const sidStr = sid.toString();
+                if (!studentMap.has(sidStr)) {
+                    const s = await Student.findById(sid);
+                    if (s) {
+                        studentMap.set(sidStr, {
+                            id: sidStr,
+                            full_name: s.full_name,
+                            id_number: s.id_number,
+                            class_name: s.class_name,
+                            class_id: s.class_id ? s.class_id.toString() : null,
+                            gender: s.gender,
+                            contact: s.contact,
+                            relationship: 'Guardian'
+                        });
+                    }
+                }
+            }
+        }
+
+        return Array.from(studentMap.values());
+    } catch (err) {
+        logger.error('Error retrieving linked students for parent', { error: err.message, parentUserId });
+        return [];
+    }
+}
 const authorizeRoles = (...roles) => (req, res, next) => {
     const userRole = req.user && req.user.role;
     // Reject entirely unknown roles embedded in old/tampered tokens
@@ -734,9 +835,752 @@ app.post('/api/verify-otp', otpVerifyLimiter, otpVerifyEmailLimiter, async (req,
     }
 });
 
+// 3. Authenticated User Profile (P4.1)
+// Returns sanitized user account data and securely resolved linked student or teacher profile.
+app.get('/api/auth/me', authenticateJWT, async (req, res) => {
+    try {
+        const user = await User.findById(req.user.id);
+        if (!user) {
+            logger.warn('Auth/me failed: user not found', { requestId: req.requestId, userId: req.user.id });
+            return res.status(404).json({ message: 'User not found' });
+        }
+
+        if (user.status === 'inactive') {
+            logger.warn('Auth/me rejected: account deactivated', { requestId: req.requestId, userId: user._id.toString() });
+            return res.status(403).json({ message: 'This account has been deactivated. Contact the school administrator.' });
+        }
+
+        let linkedProfile = null;
+        let resolvedStudentId = user.student_id ? user.student_id.toString() : null;
+        let resolvedTeacherId = user.teacher_id ? user.teacher_id.toString() : null;
+
+        if (user.role === 'student') {
+            let student = null;
+            if (user.student_id) {
+                student = await Student.findById(user.student_id);
+            }
+            if (!student) {
+                const sid = await resolveStudentIdForUser(user);
+                if (sid) {
+                    student = await Student.findById(sid);
+                }
+            }
+            if (student) {
+                resolvedStudentId = student._id.toString();
+                linkedProfile = {
+                    id: student._id.toString(),
+                    full_name: student.full_name,
+                    id_number: student.id_number,
+                    class_name: student.class_name,
+                    class_id: student.class_id ? student.class_id.toString() : null,
+                    gender: student.gender,
+                    contact: student.contact
+                };
+            }
+        } else if (user.role === 'teacher') {
+            let teacher = null;
+            if (user.teacher_id) {
+                teacher = await Teacher.findById(user.teacher_id);
+            }
+            if (!teacher && user.username) {
+                teacher = await Teacher.findOne({ name: user.username });
+            }
+            if (teacher) {
+                resolvedTeacherId = teacher._id.toString();
+                linkedProfile = {
+                    id: teacher._id.toString(),
+                    name: teacher.name,
+                    subject: teacher.subject,
+                    phone: teacher.phone
+                };
+            }
+        } else if (user.role === 'parent') {
+            const linkedChildren = await getLinkedStudentsForParent(user._id);
+            linkedProfile = {
+                children: linkedChildren,
+                children_count: linkedChildren.length
+            };
+        }
+
+        const profileData = {
+            id: user._id.toString(),
+            username: user.username,
+            email: user.email,
+            role: user.role,
+            status: user.status,
+            student_id: resolvedStudentId,
+            teacher_id: resolvedTeacherId,
+            linked_children: user.role === 'parent' ? (linkedProfile ? linkedProfile.children : []) : undefined,
+            profile: linkedProfile
+        };
+
+        logger.info('User profile fetched successfully', {
+            requestId: req.requestId,
+            userId: profileData.id,
+            role: profileData.role,
+            hasLinkedProfile: !!linkedProfile
+        });
+
+        res.json(profileData);
+    } catch (err) {
+        logger.error('Error fetching authenticated user profile', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred', requestId: req.requestId });
+    }
+});
+
 // ---------------------------------------------------------------------------
 // DASHBOARD ROUTES
 // ---------------------------------------------------------------------------
+
+// --- STUDENT DEDICATED DASHBOARD (P4.2) ---
+app.get('/api/student/dashboard', authenticateJWT, authorizeRoles('student'), async (req, res) => {
+    try {
+        const myStudentId = await resolveStudentIdForUser(req.user);
+
+        if (!myStudentId) {
+            return res.json({
+                linked: false,
+                profile: null,
+                attendance: {
+                    total_days: 0,
+                    present: 0,
+                    late: 0,
+                    absent: 0,
+                    excused: 0,
+                    attendance_rate: 0,
+                    min_attendance_threshold: 75,
+                    threshold_warning: false
+                },
+                today_day: new Date().toLocaleDateString('en-US', { weekday: 'long' }),
+                today_timetable: [],
+                recent_marks: [],
+                notices: []
+            });
+        }
+
+        const student = await Student.findById(myStudentId).populate('class_id', '_id name');
+        if (!student) {
+            return res.json({
+                linked: false,
+                profile: null,
+                attendance: {
+                    total_days: 0,
+                    present: 0,
+                    late: 0,
+                    absent: 0,
+                    excused: 0,
+                    attendance_rate: 0,
+                    min_attendance_threshold: 75,
+                    threshold_warning: false
+                },
+                today_day: new Date().toLocaleDateString('en-US', { weekday: 'long' }),
+                today_timetable: [],
+                recent_marks: [],
+                notices: []
+            });
+        }
+
+        // Profile summary projection (strictly safe fields, no unnecessary PII)
+        const profile = {
+            id: student._id.toString(),
+            full_name: student.full_name,
+            id_number: student.id_number,
+            class_name: student.class_name || (student.class_id ? student.class_id.name : null),
+            class_id: student.class_id ? (student.class_id._id ? student.class_id._id.toString() : student.class_id.toString()) : null,
+            gender: student.gender,
+            contact: student.contact
+        };
+
+        // Attendance stats
+        const records = await Attendance.find({ student_id: student._id }).sort({ date: -1 });
+        const totalDays = records.length;
+        const presentCount = records.filter(r => r.status === 'Present').length;
+        const lateCount = records.filter(r => r.status === 'Late').length;
+        const absentCount = records.filter(r => r.status === 'Absent').length;
+        const excusedCount = records.filter(r => r.status === 'Excused').length;
+        const attendanceRate = totalDays > 0 ? Number((((presentCount + lateCount) / totalDays) * 100).toFixed(2)) : 0;
+
+        let minThreshold = 75;
+        const setting = await Setting.findOne();
+        if (setting && typeof setting.min_attendance_percent === 'number') {
+            minThreshold = setting.min_attendance_percent;
+        }
+        const thresholdWarning = (totalDays > 0 && attendanceRate < minThreshold);
+
+        const attendanceSummary = {
+            total_days: totalDays,
+            present: presentCount,
+            late: lateCount,
+            absent: absentCount,
+            excused: excusedCount,
+            attendance_rate: attendanceRate,
+            min_attendance_threshold: minThreshold,
+            threshold_warning: thresholdWarning
+        };
+
+        // Today's Timetable
+        const daysMap = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        const todayDayName = daysMap[new Date().getDay()];
+        let todayTimetable = [];
+
+        let studentClassId = student.class_id ? (student.class_id._id || student.class_id) : null;
+        if (!studentClassId && student.class_name) {
+            const cls = await Class.findOne({ name: new RegExp('^' + student.class_name.trim() + '$', 'i') });
+            if (cls) studentClassId = cls._id;
+        }
+
+        if (studentClassId) {
+            const slots = await TimetableSlot.find({
+                class_id: studentClassId,
+                day_of_week: todayDayName,
+                status: 'active'
+            })
+            .populate('subject_id', '_id name code')
+            .populate('teacher_id', '_id name phone')
+            .sort({ start_time: 1 });
+
+            todayTimetable = slots.map(s => ({
+                id: s._id.toString(),
+                day_of_week: s.day_of_week,
+                start_time: s.start_time,
+                end_time: s.end_time,
+                room: s.room_number || '',
+                subject_name: s.subject_id ? s.subject_id.name : 'Unknown Subject',
+                subject_code: s.subject_id ? s.subject_id.code : '',
+                teacher_name: s.teacher_id ? s.teacher_id.name : 'Unassigned'
+            }));
+        }
+
+        // Recent Marks (limit 5)
+        const recentMarksDocs = await Mark.find({ student_id: student._id })
+            .populate({
+                path: 'exam_id',
+                select: 'name type total_marks exam_date',
+                populate: { path: 'subject_id', select: 'name code' }
+            })
+            .sort({ createdAt: -1 })
+            .limit(5);
+
+        const recentMarks = recentMarksDocs.map(m => {
+            const totalMarks = m.exam_id ? m.exam_id.total_marks : 0;
+            const percentage = calculatePercentage(m.marks_obtained, totalMarks);
+            const { grade, status, is_pass } = calculateGrade(percentage);
+            return {
+                id: m._id.toString(),
+                exam_name: m.exam_id ? m.exam_id.name : 'Exam',
+                exam_type: m.exam_id ? m.exam_id.type : '',
+                exam_date: m.exam_id ? m.exam_id.exam_date : '',
+                subject_name: m.exam_id && m.exam_id.subject_id ? m.exam_id.subject_id.name : 'Subject',
+                subject_code: m.exam_id && m.exam_id.subject_id ? m.exam_id.subject_id.code : '',
+                marks_obtained: m.marks_obtained,
+                total_marks: totalMarks,
+                percentage,
+                grade,
+                status,
+                is_pass,
+                remarks: m.remarks || ''
+            };
+        });
+
+        // Active Relevant Notices
+        const now = new Date();
+        const noticesDocs = await Notice.find({
+            status: 'active',
+            target_role: { $in: ['all', 'student'] },
+            $or: [{ expires_at: null }, { expires_at: { $gt: now } }]
+        }).sort({ priority: -1, createdAt: -1 }).limit(5);
+
+        const notices = noticesDocs.map(n => ({
+            id: n._id.toString(),
+            title: n.title,
+            content: n.content,
+            priority: n.priority,
+            author_name: n.author_name || 'Administration',
+            created_at: n.createdAt
+        }));
+
+        res.json({
+            linked: true,
+            profile,
+            attendance: attendanceSummary,
+            today_day: todayDayName,
+            today_timetable: todayTimetable,
+            recent_marks: recentMarks,
+            notices
+        });
+    } catch (err) {
+        logger.error('Error fetching student dashboard data', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// --- TEACHER DEDICATED DASHBOARD (P4.3) ---
+app.get('/api/teacher/dashboard', authenticateJWT, authorizeRoles('teacher'), async (req, res) => {
+    try {
+        const teacherId = await resolveTeacherIdForUser(req.user);
+        const daysMap = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        const todayDayName = daysMap[new Date().getDay()];
+
+        if (!teacherId) {
+            return res.json({
+                linked: false,
+                message: 'Teacher account is not linked to a teacher profile',
+                profile: null,
+                stats: {
+                    assigned_classes: 0,
+                    assigned_subjects: 0,
+                    classes_today: 0,
+                    total_students: 0
+                },
+                today_day: todayDayName,
+                today_timetable: [],
+                assigned_classes: [],
+                assigned_subjects: [],
+                recent_exams: [],
+                recent_marks: [],
+                notices: []
+            });
+        }
+
+        const teacher = await Teacher.findById(teacherId);
+        if (!teacher) {
+            return res.json({
+                linked: false,
+                message: 'Linked teacher record not found in database',
+                profile: null,
+                stats: {
+                    assigned_classes: 0,
+                    assigned_subjects: 0,
+                    classes_today: 0,
+                    total_students: 0
+                },
+                today_day: todayDayName,
+                today_timetable: [],
+                assigned_classes: [],
+                assigned_subjects: [],
+                recent_exams: [],
+                recent_marks: [],
+                notices: []
+            });
+        }
+
+        const profile = {
+            id: teacher._id.toString(),
+            name: teacher.name,
+            subject: teacher.subject,
+            phone: teacher.phone || ''
+        };
+
+        // 1. Assigned ClassSubjects
+        const classSubjectDocs = await ClassSubject.find({ teacher_id: teacher._id, status: { $ne: 'inactive' } })
+            .populate('class_id', '_id name')
+            .populate('subject_id', '_id name code')
+            .populate('academic_year_id', '_id name');
+
+        // 2. Homeroom Classes
+        const homeroomClassDocs = await Class.find({ teacher_id: teacher._id });
+
+        // Collect unique classes
+        const classMap = new Map();
+        homeroomClassDocs.forEach(c => {
+            const cid = c._id.toString();
+            classMap.set(cid, {
+                id: cid,
+                name: c.name,
+                is_homeroom: true,
+                student_count: 0
+            });
+        });
+
+        classSubjectDocs.forEach(cs => {
+            if (cs.class_id) {
+                const cid = cs.class_id._id ? cs.class_id._id.toString() : cs.class_id.toString();
+                const cname = cs.class_id.name || 'Class';
+                if (!classMap.has(cid)) {
+                    classMap.set(cid, {
+                        id: cid,
+                        name: cname,
+                        is_homeroom: false,
+                        student_count: 0
+                    });
+                }
+            }
+        });
+
+        const assignedClasses = Array.from(classMap.values());
+        const assignedClassIds = assignedClasses.map(c => c.id);
+
+        // Calculate student counts for assigned classes
+        let totalStudentsInAssignedClasses = 0;
+        for (const ac of assignedClasses) {
+            const count = await Student.countDocuments({
+                $or: [
+                    { class_id: ac.id },
+                    { class_name: new RegExp('^' + ac.name.trim() + '$', 'i') }
+                ]
+            });
+            ac.student_count = count;
+            totalStudentsInAssignedClasses += count;
+        }
+
+        // Collect unique assigned subjects
+        const subjectMap = new Map();
+        classSubjectDocs.forEach(cs => {
+            if (cs.subject_id) {
+                const sid = cs.subject_id._id ? cs.subject_id._id.toString() : cs.subject_id.toString();
+                if (!subjectMap.has(sid)) {
+                    subjectMap.set(sid, {
+                        id: sid,
+                        name: cs.subject_id.name,
+                        code: cs.subject_id.code,
+                        class_name: cs.class_id ? cs.class_id.name : ''
+                    });
+                }
+            }
+        });
+        const assignedSubjects = Array.from(subjectMap.values());
+        const assignedSubjectIds = assignedSubjects.map(s => s.id);
+
+        // 3. Today's Timetable
+        const todaySlots = await TimetableSlot.find({
+            teacher_id: teacher._id,
+            day_of_week: todayDayName,
+            status: { $ne: 'inactive' }
+        })
+        .populate('class_id', '_id name')
+        .populate('subject_id', '_id name code')
+        .sort({ start_time: 1 });
+
+        const todayTimetable = todaySlots.map(s => ({
+            id: s._id.toString(),
+            day_of_week: s.day_of_week,
+            start_time: s.start_time,
+            end_time: s.end_time,
+            room: s.room_number || '',
+            class_name: s.class_id ? s.class_id.name : 'Unknown Class',
+            class_id: s.class_id ? s.class_id._id.toString() : null,
+            subject_name: s.subject_id ? s.subject_id.name : 'Unknown Subject',
+            subject_code: s.subject_id ? s.subject_id.code : ''
+        }));
+
+        // 4. Recent Exams for Teacher's ClassSubjects
+        const recentExamsDocs = await Exam.find({
+            class_id: { $in: assignedClassIds },
+            subject_id: { $in: assignedSubjectIds },
+            status: { $ne: 'inactive' }
+        })
+        .populate('class_id', '_id name')
+        .populate('subject_id', '_id name code')
+        .sort({ exam_date: -1 })
+        .limit(6);
+
+        const recentExams = recentExamsDocs.map(e => ({
+            id: e._id.toString(),
+            name: e.name,
+            type: e.type,
+            exam_date: e.exam_date,
+            total_marks: e.total_marks,
+            class_name: e.class_id ? e.class_id.name : 'Class',
+            subject_name: e.subject_id ? e.subject_id.name : 'Subject'
+        }));
+
+        // 5. Recent Marks Recorded for Teacher's Exams
+        const teacherExamIds = recentExams.map(e => e.id);
+        let recentMarks = [];
+        if (teacherExamIds.length > 0) {
+            const marksDocs = await Mark.find({ exam_id: { $in: teacherExamIds } })
+                .populate({
+                    path: 'exam_id',
+                    select: 'name total_marks class_id subject_id',
+                    populate: [
+                        { path: 'class_id', select: 'name' },
+                        { path: 'subject_id', select: 'name code' }
+                    ]
+                })
+                .populate('student_id', 'full_name id_number class_name')
+                .sort({ createdAt: -1 })
+                .limit(8);
+
+            recentMarks = marksDocs.map(m => {
+                const totalMarks = m.exam_id ? m.exam_id.total_marks : 0;
+                const percentage = calculatePercentage(m.marks_obtained, totalMarks);
+                const { grade, is_pass } = calculateGrade(percentage);
+                return {
+                    id: m._id.toString(),
+                    exam_name: m.exam_id ? m.exam_id.name : 'Exam',
+                    student_name: m.student_id ? m.student_id.full_name : 'Student',
+                    student_id_number: m.student_id ? m.student_id.id_number : '',
+                    class_name: m.exam_id && m.exam_id.class_id ? m.exam_id.class_id.name : '',
+                    subject_name: m.exam_id && m.exam_id.subject_id ? m.exam_id.subject_id.name : '',
+                    marks_obtained: m.marks_obtained,
+                    total_marks: totalMarks,
+                    percentage,
+                    grade,
+                    is_pass
+                };
+            });
+        }
+
+        // 6. Active Notices
+        const now = new Date();
+        const noticesDocs = await Notice.find({
+            status: 'active',
+            target_role: { $in: ['all', 'teacher'] },
+            $or: [{ expires_at: null }, { expires_at: { $gt: now } }]
+        }).sort({ priority: -1, createdAt: -1 }).limit(5);
+
+        const notices = noticesDocs.map(n => ({
+            id: n._id.toString(),
+            title: n.title,
+            content: n.content,
+            priority: n.priority,
+            author_name: n.author_name || 'Administration',
+            created_at: n.createdAt
+        }));
+
+        res.json({
+            linked: true,
+            profile,
+            stats: {
+                assigned_classes: assignedClasses.length,
+                assigned_subjects: assignedSubjects.length,
+                classes_today: todayTimetable.length,
+                total_students: totalStudentsInAssignedClasses
+            },
+            today_day: todayDayName,
+            today_timetable: todayTimetable,
+            assigned_classes: assignedClasses,
+            assigned_subjects: assignedSubjects,
+            recent_exams: recentExams,
+            recent_marks: recentMarks,
+            notices
+        });
+    } catch (err) {
+        logger.error('Error fetching teacher dashboard data', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// --- PARENT PORTAL: LIST LINKED CHILDREN (P4.5) ---
+app.get('/api/parent/children', authenticateJWT, authorizeRoles('parent'), async (req, res) => {
+    try {
+        const linkedChildren = await getLinkedStudentsForParent(req.user.id);
+        res.json({
+            success: true,
+            children: linkedChildren,
+            total: linkedChildren.length
+        });
+    } catch (err) {
+        logger.error('Error fetching parent linked children', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// --- PARENT DEDICATED DASHBOARD (P4.5) ---
+app.get('/api/parent/dashboard', authenticateJWT, authorizeRoles('parent'), async (req, res) => {
+    try {
+        const parentUser = await User.findById(req.user.id);
+        if (!parentUser || parentUser.status === 'inactive') {
+            return res.status(403).json({ message: 'This account has been deactivated. Contact the school administrator.' });
+        }
+
+        const linkedChildren = await getLinkedStudentsForParent(req.user.id);
+
+        const parentProfile = {
+            id: parentUser._id.toString(),
+            username: parentUser.username,
+            email: parentUser.email,
+            role: 'parent'
+        };
+
+        const daysMap = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        const todayDayName = daysMap[new Date().getDay()];
+        const now = new Date();
+
+        // If parent has no linked children, return clean empty dashboard state
+        if (linkedChildren.length === 0) {
+            const noticesDocs = await Notice.find({
+                status: 'active',
+                target_role: { $in: ['all', 'parent'] },
+                $or: [{ expires_at: null }, { expires_at: { $gt: now } }]
+            }).sort({ priority: -1, createdAt: -1 }).limit(5);
+
+            const notices = noticesDocs.map(n => ({
+                id: n._id.toString(),
+                title: n.title,
+                content: n.content,
+                priority: n.priority,
+                author_name: n.author_name || 'Administration',
+                created_at: n.createdAt
+            }));
+
+            return res.json({
+                linked: false,
+                message: 'No children linked to this parent account',
+                parent_profile: parentProfile,
+                linked_children: [],
+                selected_child: null,
+                attendance_summary: null,
+                recent_marks: [],
+                today_timetable: [],
+                notices
+            });
+        }
+
+        // Determine which child to display:
+        // If client passed ?student_id=..., verify parent is authorized for this student (IDOR protection)
+        let selectedChild = null;
+        if (req.query.student_id) {
+            const requestedSid = req.query.student_id.toString();
+            const isAuth = await isParentAuthorizedForStudent(req.user.id, requestedSid);
+            if (!isAuth) {
+                logger.warn('IDOR attempt: parent tried to access unlinked student dashboard', {
+                    requestId: req.requestId,
+                    parentId: req.user.id,
+                    requestedStudentId: requestedSid
+                });
+                return res.status(403).json({
+                    message: 'Access denied. You may only view data for your linked children.'
+                });
+            }
+            selectedChild = linkedChildren.find(c => c.id === requestedSid) || null;
+            if (!selectedChild) {
+                const stDoc = await Student.findById(requestedSid);
+                if (stDoc) {
+                    selectedChild = {
+                        id: stDoc._id.toString(),
+                        full_name: stDoc.full_name,
+                        id_number: stDoc.id_number,
+                        class_name: stDoc.class_name,
+                        class_id: stDoc.class_id ? stDoc.class_id.toString() : null,
+                        gender: stDoc.gender,
+                        contact: stDoc.contact,
+                        relationship: 'Guardian'
+                    };
+                }
+            }
+        }
+
+        // Default to first linked child if none selected or not found
+        if (!selectedChild) {
+            selectedChild = linkedChildren[0];
+        }
+
+        // 1. Attendance Summary for Selected Child
+        const attendanceRecords = await Attendance.find({ student_id: selectedChild.id }).sort({ date: -1 });
+        const totalDays = attendanceRecords.length;
+        const presentCount = attendanceRecords.filter(r => r.status === 'Present').length;
+        const lateCount = attendanceRecords.filter(r => r.status === 'Late').length;
+        const absentCount = attendanceRecords.filter(r => r.status === 'Absent').length;
+        const excusedCount = attendanceRecords.filter(r => r.status === 'Excused').length;
+        const attendanceRate = totalDays > 0 ? Number((((presentCount + lateCount) / totalDays) * 100).toFixed(2)) : 0;
+
+        const attendanceSummary = {
+            total_days: totalDays,
+            present: presentCount,
+            late: lateCount,
+            absent: absentCount,
+            excused: excusedCount,
+            attendance_rate: attendanceRate
+        };
+
+        // 2. Recent Marks / Grades for Selected Child
+        const recentMarksDocs = await Mark.find({ student_id: selectedChild.id })
+            .populate({
+                path: 'exam_id',
+                select: 'name type total_marks exam_date class_id subject_id academic_year_id term_id',
+                populate: [
+                    { path: 'subject_id', select: 'name code' },
+                    { path: 'class_id', select: 'name' }
+                ]
+            })
+            .sort({ createdAt: -1 })
+            .limit(8);
+
+        const recentMarks = recentMarksDocs.map(m => {
+            const totalMarks = m.exam_id ? m.exam_id.total_marks : 0;
+            const marksObtained = m.marks_obtained;
+            const percentage = calculatePercentage(marksObtained, totalMarks);
+            const { grade, status, is_pass } = calculateGrade(percentage);
+
+            return {
+                id: m._id.toString(),
+                exam_name: m.exam_id ? m.exam_id.name : 'Exam',
+                exam_date: m.exam_id ? m.exam_id.exam_date : null,
+                subject_name: m.exam_id && m.exam_id.subject_id ? m.exam_id.subject_id.name : 'Subject',
+                subject_code: m.exam_id && m.exam_id.subject_id ? m.exam_id.subject_id.code : '',
+                class_name: m.exam_id && m.exam_id.class_id ? m.exam_id.class_id.name : selectedChild.class_name,
+                marks_obtained: marksObtained,
+                total_marks: totalMarks,
+                percentage,
+                grade,
+                status,
+                is_pass
+            };
+        });
+
+        // 3. Today's Timetable for Selected Child's Class
+        let studentClassId = selectedChild.class_id;
+        if (!studentClassId && selectedChild.class_name) {
+            const cls = await Class.findOne({ name: new RegExp('^' + selectedChild.class_name.trim() + '$', 'i') });
+            if (cls) studentClassId = cls._id.toString();
+        }
+
+        let todayTimetable = [];
+        if (studentClassId) {
+            const todaySlots = await TimetableSlot.find({
+                class_id: studentClassId,
+                day_of_week: todayDayName,
+                status: { $ne: 'inactive' }
+            })
+            .populate('subject_id', '_id name code')
+            .populate('teacher_id', '_id name phone')
+            .sort({ start_time: 1 });
+
+            todayTimetable = todaySlots.map(s => ({
+                id: s._id.toString(),
+                day_of_week: s.day_of_week,
+                start_time: s.start_time,
+                end_time: s.end_time,
+                room: s.room_number || '',
+                subject_name: s.subject_id ? s.subject_id.name : 'Unknown Subject',
+                subject_code: s.subject_id ? s.subject_id.code : '',
+                teacher_name: s.teacher_id ? s.teacher_id.name : 'Teacher'
+            }));
+        }
+
+        // 4. School Notices for Parents
+        const noticesDocs = await Notice.find({
+            status: 'active',
+            target_role: { $in: ['all', 'parent'] },
+            $or: [{ expires_at: null }, { expires_at: { $gt: now } }]
+        }).sort({ priority: -1, createdAt: -1 }).limit(5);
+
+        const notices = noticesDocs.map(n => ({
+            id: n._id.toString(),
+            title: n.title,
+            content: n.content,
+            priority: n.priority,
+            author_name: n.author_name || 'Administration',
+            created_at: n.createdAt
+        }));
+
+        res.json({
+            linked: true,
+            parent_profile: parentProfile,
+            linked_children: linkedChildren,
+            selected_child: selectedChild,
+            today_day: todayDayName,
+            attendance_summary: attendanceSummary,
+            recent_marks: recentMarks,
+            today_timetable: todayTimetable,
+            notices
+        });
+    } catch (err) {
+        logger.error('Error fetching parent dashboard data', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
 
 // --- DASHBOARD OVERVIEW ---
 app.get('/api/dashboard', authenticateJWT, async (req, res) => {
@@ -883,11 +1727,25 @@ app.post('/api/students', authenticateJWT, authorizeRoles('admin'), async (req, 
         const err = firstError(fullNameR, idNumberR, classNameR, genderR, contactR);
         if (err) return res.status(400).json({ message: err });
 
+        // Resolve class_id from explicit body.class_id or auto-resolve from class_name
+        let classId = null;
+        if (req.body.class_id) {
+            const cidR = validateObjectId(req.body.class_id, 'Class ID');
+            if (cidR.error) return res.status(400).json({ message: cidR.error });
+            const cls = await Class.findById(cidR.value);
+            if (!cls) return res.status(400).json({ message: 'Referenced class not found' });
+            classId = cls._id;
+        } else if (classNameR.value) {
+            const cls = await Class.findOne({ name: new RegExp('^' + classNameR.value.trim() + '$', 'i') });
+            if (cls) classId = cls._id;
+        }
+
         // Only these explicitly extracted fields are written to the database
         const student = await Student.create({
             full_name:  fullNameR.value,
             id_number:  idNumberR.value,
             class_name: classNameR.value,
+            class_id:   classId,
             gender:     genderR.value,
             contact:    contactR.value
         });
@@ -919,11 +1777,29 @@ app.put('/api/students/:id', authenticateJWT, authorizeRoles('admin'), async (re
         const existingStudent = await Student.findById(idR.value);
         if (!existingStudent) return res.status(404).json({ message: 'Student not found' });
 
+        // Resolve class_id on update
+        let classId = existingStudent.class_id || null;
+        if (req.body.class_id !== undefined) {
+            if (req.body.class_id === null || req.body.class_id === '') {
+                classId = null;
+            } else {
+                const cidR = validateObjectId(req.body.class_id, 'Class ID');
+                if (cidR.error) return res.status(400).json({ message: cidR.error });
+                const cls = await Class.findById(cidR.value);
+                if (!cls) return res.status(400).json({ message: 'Referenced class not found' });
+                classId = cls._id;
+            }
+        } else if (classNameR.value && (!existingStudent.class_name || classNameR.value.toLowerCase() !== existingStudent.class_name.toLowerCase())) {
+            const cls = await Class.findOne({ name: new RegExp('^' + classNameR.value.trim() + '$', 'i') });
+            if (cls) classId = cls._id;
+        }
+
         // Only these explicitly extracted fields are written to the database
         await Student.findByIdAndUpdate(idR.value, {
             full_name:  fullNameR.value,
             id_number:  idNumberR.value,
             class_name: classNameR.value,
+            class_id:   classId,
             gender:     genderR.value,
             contact:    contactR.value
         });
@@ -1227,6 +2103,18 @@ app.post('/api/attendance', authenticateJWT, authorizeRoles('admin', 'teacher'),
         const student = await Student.findById(sidR.value);
         if (!student) return res.status(404).json({ message: 'Student not found' });
 
+        // Teacher Attendance Authorization Check (P4.3)
+        if (req.user.role === 'teacher') {
+            const teacherId = await resolveTeacherIdForUser(req.user);
+            if (!teacherId) {
+                return res.status(403).json({ message: 'Teacher account is not linked to a teacher profile.' });
+            }
+            const isAuth = await isTeacherAuthorizedForStudent(teacherId, sidR.value);
+            if (!isAuth) {
+                return res.status(403).json({ message: 'Forbidden: You are not authorized to record attendance for this student. Teachers may only record attendance for students in their assigned classes.' });
+            }
+        }
+
         const statusR = validateEnum(req.body.status, 'Status', VALID_ATTENDANCE_STATUSES);
         if (statusR.error) return res.status(400).json({ message: statusR.error });
 
@@ -1281,11 +2169,28 @@ app.post('/api/attendance/batch', authenticateJWT, authorizeRoles('admin', 'teac
             return res.status(400).json({ message: 'Batch size exceeds maximum limit of 500 records' });
         }
 
+        // Teacher Attendance Authorization Check (P4.3)
+        let teacherId = null;
+        if (req.user.role === 'teacher') {
+            teacherId = await resolveTeacherIdForUser(req.user);
+            if (!teacherId) {
+                return res.status(403).json({ message: 'Teacher account is not linked to a teacher profile.' });
+            }
+        }
+
         // Validate all records before saving to maintain integrity
         const bulkOps = [];
         for (const item of req.body.records) {
             const sidR = validateObjectId(item.student_id, 'Student ID');
             if (sidR.error) return res.status(400).json({ message: `Invalid student ID: ${item.student_id}` });
+
+            if (req.user.role === 'teacher') {
+                const isAuth = await isTeacherAuthorizedForStudent(teacherId, sidR.value);
+                if (!isAuth) {
+                    return res.status(403).json({ message: `Forbidden: You are not authorized to record attendance for student ${item.student_id}. One or more students do not belong to your assigned classes.` });
+                }
+            }
+
             const statusR = validateEnum(item.status, 'Status', VALID_ATTENDANCE_STATUSES);
             if (statusR.error) return res.status(400).json({ message: `Invalid status "${item.status}" for student ${item.student_id}` });
 
@@ -1319,6 +2224,18 @@ app.put('/api/attendance/:id', authenticateJWT, authorizeRoles('admin', 'teacher
         const att = await Attendance.findById(idR.value);
         if (!att) return res.status(404).json({ message: 'Attendance record not found' });
 
+        // Teacher Attendance Authorization Check (P4.3)
+        if (req.user.role === 'teacher') {
+            const teacherId = await resolveTeacherIdForUser(req.user);
+            if (!teacherId) {
+                return res.status(403).json({ message: 'Teacher account is not linked to a teacher profile.' });
+            }
+            const isAuth = await isTeacherAuthorizedForStudent(teacherId, att.student_id);
+            if (!isAuth) {
+                return res.status(403).json({ message: 'Forbidden: You are not authorized to modify attendance for this student. Teachers may only modify attendance for students in their assigned classes.' });
+            }
+        }
+
         await Attendance.findByIdAndUpdate(idR.value, { status: statusR.value });
         res.json({ updated: true, _id: att._id.toString(), id: att._id.toString(), status: statusR.value });
     } catch (err) {
@@ -1327,17 +2244,22 @@ app.put('/api/attendance/:id', authenticateJWT, authorizeRoles('admin', 'teacher
     }
 });
 
-// STUDENT ATTENDANCE HISTORY & STATS: admin, teacher, student (own record only)
-app.get('/api/attendance/student/:studentId', authenticateJWT, authorizeRoles('admin', 'teacher', 'student'), async (req, res) => {
+// STUDENT ATTENDANCE HISTORY & STATS: admin, teacher, student (own record only), parent (linked children only)
+app.get('/api/attendance/student/:studentId', authenticateJWT, authorizeRoles('admin', 'teacher', 'student', 'parent'), async (req, res) => {
     try {
         const sidR = validateObjectId(req.params.studentId, 'Student ID');
         if (sidR.error) return res.status(400).json({ message: sidR.error });
 
-        // Enforce student IDOR privacy
+        // Enforce student & parent IDOR privacy
         if (req.user.role === 'student') {
             const myStudentId = await resolveStudentIdForUser(req.user);
             if (!myStudentId || myStudentId !== sidR.value) {
                 return res.status(403).json({ message: 'Access denied. Students may only view their own attendance.' });
+            }
+        } else if (req.user.role === 'parent') {
+            const isAuthorized = await isParentAuthorizedForStudent(req.user.id, sidR.value);
+            if (!isAuthorized) {
+                return res.status(403).json({ message: 'Access denied. You may only view attendance for your linked children.' });
             }
         }
 
@@ -2583,14 +3505,26 @@ app.get('/api/marks/:id', authenticateJWT, authorizeRoles('admin', 'teacher', 's
     }
 });
 
-// CREATE: admin only
-app.post('/api/marks', authenticateJWT, authorizeRoles('admin'), async (req, res) => {
+// CREATE: admin, teacher (ClassSubject authorized)
+app.post('/api/marks', authenticateJWT, authorizeRoles('admin', 'teacher'), async (req, res) => {
     try {
         const examR = validateObjectId(req.body.exam_id, 'Exam ID');
         if (examR.error) return res.status(400).json({ message: examR.error });
 
         const studentR = validateObjectId(req.body.student_id, 'Student ID');
         if (studentR.error) return res.status(400).json({ message: studentR.error });
+
+        // Teacher ClassSubject authorization check (P4.3)
+        if (req.user.role === 'teacher') {
+            const teacherId = await resolveTeacherIdForUser(req.user);
+            if (!teacherId) {
+                return res.status(403).json({ message: 'Teacher account is not linked to a teacher profile.' });
+            }
+            const perm = await verifyTeacherMarkPermission(teacherId, examR.value, studentR.value);
+            if (!perm.allowed) {
+                return res.status(perm.status).json({ message: perm.message });
+            }
+        }
 
         // marks_obtained validated as number >= 0
         const moR = validatePositiveNumber(req.body.marks_obtained, 'Marks obtained', { min: 0 });
@@ -2624,6 +3558,31 @@ app.post('/api/marks', authenticateJWT, authorizeRoles('admin'), async (req, res
             remarks: remarksVal
         });
 
+        // Notify student of new mark (P4.4)
+        try {
+            const studentUser = await User.findOne({
+                $or: [
+                    { student_id: studentR.value },
+                    { username: student.id_number }
+                ],
+                role: 'student',
+                status: 'active'
+            });
+            if (studentUser) {
+                await createNotification({
+                    recipient_id: studentUser._id,
+                    type: 'mark',
+                    title: `New Exam Mark: ${exam.name}`,
+                    message: `Your mark for ${exam.name} has been published: ${moR.value}/${exam.total_marks}.`,
+                    entity_type: 'mark',
+                    entity_id: mark._id,
+                    target_view: 'results-view'
+                });
+            }
+        } catch (notifErr) {
+            logger.warn('Failed to dispatch student mark notification', { error: notifErr.message });
+        }
+
         const obj = mark.toObject();
         obj.id = obj._id.toString();
         res.status(201).json(obj);
@@ -2635,8 +3594,8 @@ app.post('/api/marks', authenticateJWT, authorizeRoles('admin'), async (req, res
     }
 });
 
-// UPDATE: admin only
-app.put('/api/marks/:id', authenticateJWT, authorizeRoles('admin'), async (req, res) => {
+// UPDATE: admin, teacher (ClassSubject authorized)
+app.put('/api/marks/:id', authenticateJWT, authorizeRoles('admin', 'teacher'), async (req, res) => {
     try {
         const idR = validateObjectId(req.params.id, 'Mark ID');
         if (idR.error) return res.status(400).json({ message: idR.error });
@@ -2677,6 +3636,26 @@ app.put('/api/marks/:id', authenticateJWT, authorizeRoles('admin'), async (req, 
         // Integrity checks on referenced records
         const effectiveExamId = updateData.exam_id || existing.exam_id.toString();
         const effectiveStudentId = updateData.student_id || existing.student_id.toString();
+
+        // Teacher ClassSubject authorization check on update (P4.3)
+        if (req.user.role === 'teacher') {
+            const teacherId = await resolveTeacherIdForUser(req.user);
+            if (!teacherId) {
+                return res.status(403).json({ message: 'Teacher account is not linked to a teacher profile.' });
+            }
+            // Check permission on existing mark
+            const origPerm = await verifyTeacherMarkPermission(teacherId, existing.exam_id.toString(), existing.student_id.toString());
+            if (!origPerm.allowed) {
+                return res.status(origPerm.status).json({ message: origPerm.message });
+            }
+            // If changing exam or student, check permission on new target
+            if (updateData.exam_id || updateData.student_id) {
+                const newPerm = await verifyTeacherMarkPermission(teacherId, effectiveExamId, effectiveStudentId);
+                if (!newPerm.allowed) {
+                    return res.status(newPerm.status).json({ message: newPerm.message });
+                }
+            }
+        }
 
         if (updateData.exam_id) {
             const exam = await Exam.findById(updateData.exam_id);
@@ -2794,6 +3773,222 @@ async function resolveStudentIdForUser(user) {
 }
 
 /**
+ * Resolves teacher ID corresponding to authenticated user for teacher RBAC.
+ * Strict derivation from verified database record or explicit linkage.
+ */
+async function resolveTeacherIdForUser(user) {
+    if (!user || user.role !== 'teacher') return null;
+    if (user.teacher_id) return user.teacher_id.toString();
+    if (user.id) {
+        const dbUser = await User.findById(user.id);
+        if (dbUser) {
+            if (dbUser.teacher_id) return dbUser.teacher_id.toString();
+            if (dbUser.username) {
+                const byName = await Teacher.findOne({ name: dbUser.username });
+                if (byName) return byName._id.toString();
+            }
+        }
+    }
+    const byId = await Teacher.findById(user.id);
+    if (byId) return byId._id.toString();
+    if (user.username) {
+        const byName = await Teacher.findOne({ name: user.username });
+        if (byName) return byName._id.toString();
+    }
+    return null;
+}
+
+/**
+ * Retrieves all unique Class ObjectId strings authorized for a given teacher:
+ * 1. Classes where teacher is the homeroom/class teacher (Class.teacher_id)
+ * 2. Classes where teacher is assigned to teach an active subject (ClassSubject.teacher_id)
+ * 3. Classes where teacher has active scheduled slots (TimetableSlot.teacher_id)
+ */
+async function getAuthorizedClassIdsForTeacher(teacherId) {
+    if (!teacherId) return [];
+    const tId = teacherId.toString();
+    const classIdSet = new Set();
+
+    // 1. Homeroom teacher in Class
+    const homeroomClasses = await Class.find({ teacher_id: tId }).select('_id');
+    homeroomClasses.forEach(c => classIdSet.add(c._id.toString()));
+
+    // 2. Assigned subject in ClassSubject
+    const csList = await ClassSubject.find({ teacher_id: tId, status: { $ne: 'inactive' } }).select('class_id');
+    csList.forEach(cs => {
+        if (cs.class_id) classIdSet.add(cs.class_id.toString());
+    });
+
+    // 3. Timetable slot
+    const slots = await TimetableSlot.find({ teacher_id: tId, status: { $ne: 'inactive' } }).select('class_id');
+    slots.forEach(s => {
+        if (s.class_id) classIdSet.add(s.class_id.toString());
+    });
+
+    return Array.from(classIdSet);
+}
+
+/**
+ * Determines whether a teacher is authorized to record/modify attendance for a student.
+ * Verifies that the student belongs to a class authorized for this teacher.
+ */
+async function isTeacherAuthorizedForStudent(teacherId, studentId) {
+    if (!teacherId || !studentId) return false;
+    const student = await Student.findById(studentId);
+    if (!student) return false;
+
+    let studentClassId = student.class_id ? student.class_id.toString() : null;
+    if (!studentClassId && student.class_name) {
+        const cls = await Class.findOne({ name: student.class_name.trim() });
+        if (cls) studentClassId = cls._id.toString();
+    }
+    if (!studentClassId) return false;
+
+    const authorizedClassIds = await getAuthorizedClassIdsForTeacher(teacherId);
+    return authorizedClassIds.includes(studentClassId);
+}
+
+/**
+ * CRITICAL P4.3 AUTHORIZATION REQUIREMENT:
+ * A teacher may create or update marks ONLY for a subject explicitly assigned
+ * to that teacher through a valid ClassSubject assignment.
+ *
+ * Verifies:
+ * 1. Authenticated teacher exists.
+ * 2. Exam exists and belongs to a class and subject.
+ * 3. An active ClassSubject assignment exists linking this teacher to exam.class_id and exam.subject_id.
+ * 4. Student exists and belongs to exam.class_id.
+ */
+async function verifyTeacherMarkPermission(teacherId, examId, studentId) {
+    if (!teacherId) {
+        return { allowed: false, status: 403, message: 'Teacher account is not linked to a teacher profile' };
+    }
+
+    const exam = await Exam.findById(examId);
+    if (!exam) {
+        return { allowed: false, status: 404, message: 'Referenced exam not found' };
+    }
+
+    const student = await Student.findById(studentId);
+    if (!student) {
+        return { allowed: false, status: 404, message: 'Referenced student not found' };
+    }
+
+    // Verify student belongs to exam's class
+    const examClassIdStr = exam.class_id.toString();
+    let studentBelongsToClass = false;
+
+    if (student.class_id && student.class_id.toString() === examClassIdStr) {
+        studentBelongsToClass = true;
+    } else if (student.class_name) {
+        const cls = await Class.findById(exam.class_id);
+        if (cls && cls.name.trim().toLowerCase() === student.class_name.trim().toLowerCase()) {
+            studentBelongsToClass = true;
+        }
+    }
+
+    if (!studentBelongsToClass) {
+        return {
+            allowed: false,
+            status: 403,
+            message: 'Forbidden: Student does not belong to the class assigned to this exam'
+        };
+    }
+
+    // Verify ClassSubject assignment: teacher must be assigned to exam's class and subject
+    const assignment = await ClassSubject.findOne({
+        class_id: exam.class_id,
+        subject_id: exam.subject_id,
+        teacher_id: teacherId,
+        status: { $ne: 'inactive' }
+    });
+
+    if (!assignment) {
+        return {
+            allowed: false,
+            status: 403,
+            message: 'Forbidden: You are not authorized to create or update marks for this subject. Only the assigned teacher may manage marks for this ClassSubject assignment.'
+        };
+    }
+
+    return { allowed: true, exam, student, assignment };
+}
+
+/**
+ * Internal Notification Dispatcher (P4.4)
+ * Creates an in-app database-backed notification with deduplication.
+ */
+async function createNotification({ recipient_id, type = 'notice', title, message, entity_type = null, entity_id = null, target_view = null }) {
+    if (!recipient_id || !title || !message) return null;
+    try {
+        // Deduplication: prevent duplicate notifications for same recipient, entity_type, entity_id within 24h
+        if (entity_type && entity_id) {
+            const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+            const duplicate = await Notification.findOne({
+                recipient_id,
+                entity_type,
+                entity_id,
+                createdAt: { $gte: oneDayAgo }
+            });
+            if (duplicate) return duplicate;
+        }
+
+        const notif = await Notification.create({
+            recipient_id,
+            type,
+            title: title.trim().slice(0, 150),
+            message: message.trim().slice(0, 1000),
+            entity_type: entity_type ? String(entity_type).trim() : null,
+            entity_id: entity_id || null,
+            target_view: target_view ? String(target_view).trim() : null,
+            is_read: false
+        });
+        return notif;
+    } catch (err) {
+        logger.error('Failed to create in-app notification', { error: err.message, recipient_id });
+        return null;
+    }
+}
+
+/**
+ * Dispatches notifications to eligible users when a school notice is published.
+ * Bounded fan-out to active accounts based on target_role.
+ */
+async function dispatchNoticeNotifications(notice) {
+    if (!notice || notice.status !== 'active') return;
+    try {
+        let roleFilter = {};
+        if (notice.target_role === 'teacher') {
+            roleFilter = { role: { $in: ['teacher', 'admin'] } };
+        } else if (notice.target_role === 'student') {
+            roleFilter = { role: { $in: ['student', 'admin'] } };
+        } else if (notice.target_role === 'parent') {
+            roleFilter = { role: { $in: ['parent', 'admin'] } };
+        } else {
+            roleFilter = { role: { $in: ['admin', 'teacher', 'student', 'parent'] } };
+        }
+
+        const eligibleUsers = await User.find({ ...roleFilter, status: 'active' }).select('_id');
+        const notifDocs = eligibleUsers.map(u => ({
+            recipient_id: u._id,
+            type: 'notice',
+            title: `Notice: ${notice.title}`,
+            message: notice.content.slice(0, 200),
+            entity_type: 'notice',
+            entity_id: notice._id,
+            target_view: 'notices-view',
+            is_read: false
+        }));
+
+        if (notifDocs.length > 0) {
+            await Notification.insertMany(notifDocs, { ordered: false });
+        }
+    } catch (err) {
+        logger.error('Error dispatching notice notifications', { error: err.message, noticeId: notice._id });
+    }
+}
+
+/**
  * Verifies student access permission for Results.
  * Admin and Teacher have read access.
  * Student role is restricted to viewing ONLY their own results.
@@ -2813,11 +4008,22 @@ async function checkStudentResultAccess(req, targetStudentId) {
         }
         return { allowed: true, studentId: myStudentId };
     }
+    if (req.user.role === 'parent') {
+        const isAuthorized = await isParentAuthorizedForStudent(req.user.id, targetStudentId);
+        if (!isAuthorized) {
+            return {
+                allowed: false,
+                status: 403,
+                message: 'Access denied. You may only view results for your linked children.'
+            };
+        }
+        return { allowed: true, studentId: targetStudentId.toString() };
+    }
     return { allowed: false, status: 403, message: 'Invalid role' };
 }
 
-// 1. LIST RESULTS: all authenticated roles (student restricted to own results)
-app.get('/api/results', authenticateJWT, authorizeRoles('admin', 'teacher', 'student'), async (req, res) => {
+// 1. LIST RESULTS: all authenticated roles (student restricted to own results, parent restricted to linked children)
+app.get('/api/results', authenticateJWT, authorizeRoles('admin', 'teacher', 'student', 'parent'), async (req, res) => {
     try {
         const query = {};
 
@@ -2831,6 +4037,20 @@ app.get('/api/results', authenticateJWT, authorizeRoles('admin', 'teacher', 'stu
                 return res.status(403).json({ message: 'Access denied. Students may only view their own results.' });
             }
             query.student_id = myStudentId;
+        } else if (req.user.role === 'parent') {
+            const linkedChildren = await getLinkedStudentsForParent(req.user.id);
+            const linkedStudentIds = linkedChildren.map(c => c.id);
+            if (req.query.student_id) {
+                const sR = validateObjectId(req.query.student_id, 'Student ID');
+                if (sR.error) return res.status(400).json({ message: sR.error });
+                const isAuth = await isParentAuthorizedForStudent(req.user.id, sR.value);
+                if (!isAuth) {
+                    return res.status(403).json({ message: 'Access denied. You may only view results for your linked children.' });
+                }
+                query.student_id = sR.value;
+            } else {
+                query.student_id = { $in: linkedStudentIds };
+            }
         } else if (req.query.student_id) {
             const sR = validateObjectId(req.query.student_id, 'Student ID');
             if (sR.error) return res.status(400).json({ message: sR.error });
@@ -3303,8 +4523,8 @@ app.get('/api/results/student/:studentId/term/:termId', authenticateJWT, authori
 
 // 1. STUDENT REPORT: GET /api/reports/student/:studentId
 // Query params: academic_year_id, term_id
-// RBAC: Admin and Teacher full read; Student restricted to own report.
-app.get('/api/reports/student/:studentId', authenticateJWT, authorizeRoles('admin', 'teacher', 'student'), async (req, res) => {
+// RBAC: Admin and Teacher full read; Student restricted to own report; Parent restricted to linked children.
+app.get('/api/reports/student/:studentId', authenticateJWT, authorizeRoles('admin', 'teacher', 'student', 'parent'), async (req, res) => {
     try {
         const sR = validateObjectId(req.params.studentId, 'Student ID');
         if (sR.error) return res.status(400).json({ message: sR.error });
@@ -4037,7 +5257,7 @@ app.get('/api/users', authenticateJWT, authorizeRoles('admin'), async (req, res)
         const query = {};
 
         if (req.query.role) {
-            const roleR = validateEnum(req.query.role, 'Role', ['admin', 'teacher', 'student']);
+            const roleR = validateEnum(req.query.role, 'Role', ['admin', 'teacher', 'student', 'parent']);
             if (roleR.error) return res.status(400).json({ message: roleR.error });
             query.role = roleR.value;
         }
@@ -4067,17 +5287,32 @@ app.get('/api/users', authenticateJWT, authorizeRoles('admin'), async (req, res)
             .select('-password -otp -otpExpires')
             .populate('student_id', '_id full_name id_number class_name')
             .populate('teacher_id', '_id name subject phone')
+            .populate('student_ids', '_id full_name id_number class_name')
             .sort({ createdAt: -1 });
 
-        const result = users.map(u => {
+        const result = await Promise.all(users.map(async u => {
             const obj = u.toObject();
             obj.id = obj._id.toString();
             obj.status = obj.status || 'active';
             delete obj.password;
             delete obj.otp;
             delete obj.otpExpires;
+
+            if (obj.role === 'parent') {
+                const links = await ParentStudent.find({ parent_user_id: u._id })
+                    .populate('student_id', '_id full_name id_number class_name');
+                obj.linked_children = links.map(l => ({
+                    student: l.student_id ? {
+                        id: l.student_id._id.toString(),
+                        full_name: l.student_id.full_name,
+                        id_number: l.student_id.id_number,
+                        class_name: l.student_id.class_name
+                    } : null,
+                    relationship: l.relationship
+                })).filter(l => l.student !== null);
+            }
             return obj;
-        });
+        }));
 
         res.json(result);
     } catch (err) {
@@ -4095,7 +5330,8 @@ app.get('/api/users/:id', authenticateJWT, authorizeRoles('admin'), async (req, 
         const user = await User.findById(idR.value)
             .select('-password -otp -otpExpires')
             .populate('student_id', '_id full_name id_number class_name')
-            .populate('teacher_id', '_id name subject phone');
+            .populate('teacher_id', '_id name subject phone')
+            .populate('student_ids', '_id full_name id_number class_name');
 
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
@@ -4107,6 +5343,20 @@ app.get('/api/users/:id', authenticateJWT, authorizeRoles('admin'), async (req, 
         delete obj.password;
         delete obj.otp;
         delete obj.otpExpires;
+
+        if (obj.role === 'parent') {
+            const links = await ParentStudent.find({ parent_user_id: user._id })
+                .populate('student_id', '_id full_name id_number class_name');
+            obj.linked_children = links.map(l => ({
+                student: l.student_id ? {
+                    id: l.student_id._id.toString(),
+                    full_name: l.student_id.full_name,
+                    id_number: l.student_id.id_number,
+                    class_name: l.student_id.class_name
+                } : null,
+                relationship: l.relationship
+            })).filter(l => l.student !== null);
+        }
 
         res.json(obj);
     } catch (err) {
@@ -4121,7 +5371,7 @@ app.post('/api/users', authenticateJWT, authorizeRoles('admin'), async (req, res
     try {
         const usernameR = validateString(req.body.username, 'Username', { maxLength: 50 });
         const emailR = validateEmail(req.body.email);
-        const roleR = validateEnum(req.body.role, 'Role', ['admin', 'teacher', 'student']);
+        const roleR = validateEnum(req.body.role, 'Role', ['admin', 'teacher', 'student', 'parent']);
 
         const err = firstError(usernameR, emailR, roleR);
         if (err) return res.status(400).json({ message: err });
@@ -4225,6 +5475,132 @@ app.post('/api/users', authenticateJWT, authorizeRoles('admin'), async (req, res
     }
 });
 
+// --- P4.5 ADMIN: LINK CHILD TO PARENT ACCOUNT ---
+// POST /api/admin/parents/:parentId/link-child { student_id, relationship? }
+app.post('/api/admin/parents/:parentId/link-child', authenticateJWT, authorizeRoles('admin'), async (req, res) => {
+    try {
+        const pidR = validateObjectId(req.params.parentId, 'Parent User ID');
+        if (pidR.error) return res.status(400).json({ message: pidR.error });
+
+        const parentUser = await User.findById(pidR.value);
+        if (!parentUser) return res.status(404).json({ message: 'Parent user not found' });
+        if (parentUser.role !== 'parent') return res.status(400).json({ message: 'User is not a parent account' });
+
+        const sidR = validateObjectId(req.body.student_id, 'Student ID');
+        if (sidR.error) return res.status(400).json({ message: sidR.error });
+
+        const studentExists = await Student.findById(sidR.value);
+        if (!studentExists) return res.status(404).json({ message: 'Student not found' });
+
+        const relationship = (typeof req.body.relationship === 'string' && req.body.relationship.trim())
+            ? req.body.relationship.trim().slice(0, 50)
+            : 'parent';
+
+        // Upsert: avoid duplicate link
+        const existing = await ParentStudent.findOne({ parent_user_id: parentUser._id, student_id: sidR.value });
+        if (existing) {
+            return res.status(409).json({ message: 'This student is already linked to this parent account' });
+        }
+
+        const link = await ParentStudent.create({
+            parent_user_id: parentUser._id,
+            student_id: sidR.value,
+            relationship
+        });
+
+        logger.info('Admin linked child to parent', {
+            requestId: req.requestId,
+            parentUserId: parentUser._id.toString(),
+            studentId: sidR.value.toString(),
+            adminId: req.user.id
+        });
+
+        res.status(201).json({
+            success: true,
+            message: 'Child linked successfully',
+            parent_user_id: parentUser._id.toString(),
+            student_id: sidR.value.toString(),
+            student_name: studentExists.full_name,
+            relationship: link.relationship
+        });
+    } catch (err) {
+        if (err.code === 11000) {
+            return res.status(409).json({ message: 'This student is already linked to this parent account' });
+        }
+        logger.error('Error linking child to parent', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// --- P4.5 ADMIN: UNLINK CHILD FROM PARENT ACCOUNT ---
+// DELETE /api/admin/parents/:parentId/children/:studentId
+app.delete('/api/admin/parents/:parentId/children/:studentId', authenticateJWT, authorizeRoles('admin'), async (req, res) => {
+    try {
+        const pidR = validateObjectId(req.params.parentId, 'Parent User ID');
+        if (pidR.error) return res.status(400).json({ message: pidR.error });
+
+        const sidR = validateObjectId(req.params.studentId, 'Student ID');
+        if (sidR.error) return res.status(400).json({ message: sidR.error });
+
+        const parentUser = await User.findById(pidR.value);
+        if (!parentUser) return res.status(404).json({ message: 'Parent user not found' });
+        if (parentUser.role !== 'parent') return res.status(400).json({ message: 'User is not a parent account' });
+
+        const result = await ParentStudent.deleteOne({
+            parent_user_id: parentUser._id,
+            student_id: sidR.value
+        });
+
+        if (result.deletedCount === 0) {
+            return res.status(404).json({ message: 'No link found between this parent and student' });
+        }
+
+        logger.info('Admin unlinked child from parent', {
+            requestId: req.requestId,
+            parentUserId: parentUser._id.toString(),
+            studentId: sidR.value.toString(),
+            adminId: req.user.id
+        });
+
+        res.json({ success: true, message: 'Child unlinked successfully' });
+    } catch (err) {
+        logger.error('Error unlinking child from parent', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// --- P4.5 ADMIN: LIST PARENT'S LINKED CHILDREN ---
+// GET /api/admin/parents/:parentId/children
+app.get('/api/admin/parents/:parentId/children', authenticateJWT, authorizeRoles('admin'), async (req, res) => {
+    try {
+        const pidR = validateObjectId(req.params.parentId, 'Parent User ID');
+        if (pidR.error) return res.status(400).json({ message: pidR.error });
+
+        const parentUser = await User.findById(pidR.value).select('-password -otp -otpExpires');
+        if (!parentUser) return res.status(404).json({ message: 'Parent user not found' });
+        if (parentUser.role !== 'parent') return res.status(400).json({ message: 'User is not a parent account' });
+
+        const links = await ParentStudent.find({ parent_user_id: parentUser._id })
+            .populate('student_id', '_id full_name id_number class_name gender');
+
+        const children = links
+            .filter(l => l.student_id)
+            .map(l => ({
+                link_id: l._id.toString(),
+                student_id: l.student_id._id.toString(),
+                full_name: l.student_id.full_name,
+                id_number: l.student_id.id_number,
+                class_name: l.student_id.class_name,
+                relationship: l.relationship
+            }));
+
+        res.json({ parent_user_id: parentUser._id.toString(), username: parentUser.username, children });
+    } catch (err) {
+        logger.error('Error listing parent children', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
 // 4. UPDATE USER: PUT /api/users/:id
 // Updates permitted user fields. Protects against last active admin demotion/deactivation.
 app.put('/api/users/:id', authenticateJWT, authorizeRoles('admin'), async (req, res) => {
@@ -4283,7 +5659,7 @@ app.put('/api/users/:id', authenticateJWT, authorizeRoles('admin'), async (req, 
         }
 
         if (req.body.role !== undefined) {
-            const roleR = validateEnum(req.body.role, 'Role', ['admin', 'teacher', 'student']);
+            const roleR = validateEnum(req.body.role, 'Role', ['admin', 'teacher', 'student', 'parent']);
             if (roleR.error) return res.status(400).json({ message: roleR.error });
             targetUser.role = roleR.value;
         }
@@ -4331,7 +5707,7 @@ app.put('/api/users/:id', authenticateJWT, authorizeRoles('admin'), async (req, 
                 }
             }
             targetUser.student_id = null;
-        } else if (effectiveRole === 'admin') {
+        } else if (effectiveRole === 'admin' || effectiveRole === 'parent') {
             targetUser.student_id = null;
             targetUser.teacher_id = null;
         }
@@ -4607,12 +5983,74 @@ function timesOverlap(startA, endA, startB, endB) {
     return startA < endB && endA > startB;
 }
 
-// LIST TIMETABLE SLOTS: admin, teacher, student
-app.get('/api/timetable', authenticateJWT, authorizeRoles('admin', 'teacher', 'student'), async (req, res) => {
+// LIST TIMETABLE SLOTS: admin, teacher, student, parent
+app.get('/api/timetable', authenticateJWT, authorizeRoles('admin', 'teacher', 'student', 'parent'), async (req, res) => {
     try {
         const query = {};
 
-        if (req.query.class_id) {
+        // Student scoping & IDOR prevention (P4.2)
+        if (req.user.role === 'student') {
+            const myStudentId = await resolveStudentIdForUser(req.user);
+            if (!myStudentId) {
+                return res.json([]);
+            }
+            const student = await Student.findById(myStudentId);
+            if (!student) {
+                return res.json([]);
+            }
+            let studentClassId = student.class_id ? student.class_id.toString() : null;
+            if (!studentClassId && student.class_name) {
+                const cls = await Class.findOne({ name: new RegExp('^' + student.class_name.trim() + '$', 'i') });
+                if (cls) studentClassId = cls._id.toString();
+            }
+            if (!studentClassId) {
+                return res.json([]);
+            }
+            if (req.query.class_id && req.query.class_id !== studentClassId) {
+                return res.status(403).json({ message: 'Access denied. Students may only view their own class timetable.' });
+            }
+            query.class_id = studentClassId;
+        } else if (req.user.role === 'parent') {
+            // Parent scoping & IDOR prevention (P4.5)
+            const linkedChildren = await getLinkedStudentsForParent(req.user.id);
+            if (linkedChildren.length === 0) {
+                return res.json([]);
+            }
+
+            const authorizedClassIdSet = new Set();
+            for (const ch of linkedChildren) {
+                if (ch.class_id) {
+                    authorizedClassIdSet.add(ch.class_id.toString());
+                } else if (ch.class_name) {
+                    const cls = await Class.findOne({ name: new RegExp('^' + ch.class_name.trim() + '$', 'i') });
+                    if (cls) authorizedClassIdSet.add(cls._id.toString());
+                }
+            }
+
+            if (req.query.student_id) {
+                const isAuth = await isParentAuthorizedForStudent(req.user.id, req.query.student_id);
+                if (!isAuth) {
+                    return res.status(403).json({ message: 'Access denied. You may only view timetables for your linked children.' });
+                }
+                const targetStudent = linkedChildren.find(c => c.id === req.query.student_id.toString()) || await Student.findById(req.query.student_id);
+                let targetClassId = targetStudent ? (targetStudent.class_id ? targetStudent.class_id.toString() : null) : null;
+                if (!targetClassId && targetStudent && targetStudent.class_name) {
+                    const cls = await Class.findOne({ name: new RegExp('^' + targetStudent.class_name.trim() + '$', 'i') });
+                    if (cls) targetClassId = cls._id.toString();
+                }
+                if (!targetClassId) return res.json([]);
+                query.class_id = targetClassId;
+            } else if (req.query.class_id) {
+                const cidR = validateObjectId(req.query.class_id, 'Class ID');
+                if (cidR.error) return res.status(400).json({ message: cidR.error });
+                if (!authorizedClassIdSet.has(cidR.value)) {
+                    return res.status(403).json({ message: 'Access denied. You may only view timetables for classes your linked children attend.' });
+                }
+                query.class_id = cidR.value;
+            } else {
+                query.class_id = { $in: Array.from(authorizedClassIdSet) };
+            }
+        } else if (req.query.class_id) {
             const cidR = validateObjectId(req.query.class_id, 'Class ID');
             if (cidR.error) return res.status(400).json({ message: cidR.error });
             query.class_id = cidR.value;
@@ -4622,6 +6060,11 @@ app.get('/api/timetable', authenticateJWT, authorizeRoles('admin', 'teacher', 's
             const tidR = validateObjectId(req.query.teacher_id, 'Teacher ID');
             if (tidR.error) return res.status(400).json({ message: tidR.error });
             query.teacher_id = tidR.value;
+        } else if (req.user.role === 'teacher' && req.query.my_timetable === 'true') {
+            const myTeacherId = await resolveTeacherIdForUser(req.user);
+            if (myTeacherId) {
+                query.teacher_id = myTeacherId;
+            }
         }
 
         if (req.query.academic_year_id) {
@@ -4670,8 +6113,8 @@ app.get('/api/timetable', authenticateJWT, authorizeRoles('admin', 'teacher', 's
     }
 });
 
-// SINGLE TIMETABLE SLOT: admin, teacher, student
-app.get('/api/timetable/:id', authenticateJWT, authorizeRoles('admin', 'teacher', 'student'), async (req, res) => {
+// SINGLE TIMETABLE SLOT: admin, teacher, student, parent
+app.get('/api/timetable/:id', authenticateJWT, authorizeRoles('admin', 'teacher', 'student', 'parent'), async (req, res) => {
     try {
         const idR = validateObjectId(req.params.id, 'Timetable Slot ID');
         if (idR.error) return res.status(400).json({ message: idR.error });
@@ -4683,6 +6126,31 @@ app.get('/api/timetable/:id', authenticateJWT, authorizeRoles('admin', 'teacher'
             .populate('academic_year_id', '_id name status');
 
         if (!slot) return res.status(404).json({ message: 'Timetable slot not found' });
+
+        // Enforce student timetable IDOR privacy (P4.2)
+        if (req.user.role === 'student') {
+            const myStudentId = await resolveStudentIdForUser(req.user);
+            if (!myStudentId) {
+                return res.status(403).json({ message: 'Access denied. Student record not linked.' });
+            }
+            const student = await Student.findById(myStudentId);
+            let studentClassId = student && student.class_id ? student.class_id.toString() : null;
+            if (!studentClassId && student && student.class_name) {
+                const cls = await Class.findOne({ name: new RegExp('^' + student.class_name.trim() + '$', 'i') });
+                if (cls) studentClassId = cls._id.toString();
+            }
+            const slotClassId = slot.class_id && slot.class_id._id ? slot.class_id._id.toString() : (slot.class_id ? slot.class_id.toString() : null);
+            if (!studentClassId || slotClassId !== studentClassId) {
+                return res.status(403).json({ message: 'Access denied. Students may only view their own class timetable.' });
+            }
+        } else if (req.user.role === 'parent') {
+            const linkedChildren = await getLinkedStudentsForParent(req.user.id);
+            const slotClassId = slot.class_id && slot.class_id._id ? slot.class_id._id.toString() : (slot.class_id ? slot.class_id.toString() : null);
+            const authorized = linkedChildren.some(ch => ch.class_id === slotClassId);
+            if (!authorized) {
+                return res.status(403).json({ message: 'Access denied. You may only view timetable slots for classes your linked children attend.' });
+            }
+        }
 
         const obj = slot.toObject();
         obj.id = obj._id.toString();
@@ -4955,7 +6423,7 @@ app.delete('/api/timetable/:id', authenticateJWT, authorizeRoles('admin'), async
 // ---------------------------------------------------------------------------
 
 // LIST NOTICES: filtered by authenticated user role
-app.get('/api/notices', authenticateJWT, authorizeRoles('admin', 'teacher', 'student'), async (req, res) => {
+app.get('/api/notices', authenticateJWT, authorizeRoles('admin', 'teacher', 'student', 'parent'), async (req, res) => {
     try {
         const query = {};
         const now = new Date();
@@ -4967,7 +6435,7 @@ app.get('/api/notices', authenticateJWT, authorizeRoles('admin', 'teacher', 'stu
                 query.status = stR.value;
             }
         } else {
-            // Teachers and Students only see active, non-expired notices targeted to their role or 'all'
+            // Teachers, Students, and Parents only see active, non-expired notices targeted to their role or 'all'
             query.status = 'active';
             query.target_role = { $in: ['all', req.user.role] };
             query.$or = [{ expires_at: null }, { expires_at: { $gt: now } }];
@@ -4996,7 +6464,7 @@ app.get('/api/notices', authenticateJWT, authorizeRoles('admin', 'teacher', 'stu
 });
 
 // VIEW SINGLE NOTICE: with audience visibility check
-app.get('/api/notices/:id', authenticateJWT, authorizeRoles('admin', 'teacher', 'student'), async (req, res) => {
+app.get('/api/notices/:id', authenticateJWT, authorizeRoles('admin', 'teacher', 'student', 'parent'), async (req, res) => {
     try {
         const idR = validateObjectId(req.params.id, 'Notice ID');
         if (idR.error) return res.status(400).json({ message: idR.error });
@@ -5029,7 +6497,7 @@ app.post('/api/notices', authenticateJWT, authorizeRoles('admin'), async (req, r
     try {
         const titleR = validateString(req.body.title, 'Notice Title', { maxLength: 150 });
         const contentR = validateString(req.body.content, 'Notice Content', { maxLength: 2000 });
-        const targetR = validateEnum(req.body.target_role, 'Target Role', ['all', 'teacher', 'student']);
+        const targetR = validateEnum(req.body.target_role, 'Target Role', ['all', 'teacher', 'student', 'parent']);
         const priorityR = validateEnum(req.body.priority, 'Priority', ['normal', 'urgent']);
 
         const firstErr = firstError(titleR, contentR, targetR, priorityR);
@@ -5063,6 +6531,14 @@ app.post('/api/notices', authenticateJWT, authorizeRoles('admin'), async (req, r
         obj.is_archived = false;
 
         logger.info('Notice published successfully', { requestId: req.requestId, noticeId: obj.id, priority: obj.priority });
+
+        // Bounded in-app notification dispatch (P4.4)
+        try {
+            await dispatchNoticeNotifications(newNotice);
+        } catch (dispatchErr) {
+            logger.warn('Failed to dispatch notice notifications', { error: dispatchErr.message });
+        }
+
         res.status(201).json(obj);
     } catch (err) {
         logger.error('Error creating notice', { requestId: req.requestId, error: err.message });
@@ -5092,7 +6568,7 @@ app.put('/api/notices/:id', authenticateJWT, authorizeRoles('admin'), async (req
         }
 
         if (req.body.target_role !== undefined) {
-            const targetR = validateEnum(req.body.target_role, 'Target Role', ['all', 'teacher', 'student']);
+            const targetR = validateEnum(req.body.target_role, 'Target Role', ['all', 'teacher', 'student', 'parent']);
             if (targetR.error) return res.status(400).json({ message: targetR.error });
             notice.target_role = targetR.value;
         }
@@ -5173,6 +6649,125 @@ app.delete('/api/notices/:id', authenticateJWT, authorizeRoles('admin'), async (
         res.json({ success: true, deleted: true });
     } catch (err) {
         logger.error('Error deleting notice', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// ---------------------------------------------------------------------------
+// 4. IN-APP NOTIFICATIONS (P4.4)
+// ---------------------------------------------------------------------------
+
+// LIST NOTIFICATIONS: authenticated user only (IDOR protected)
+app.get('/api/notifications', authenticateJWT, async (req, res) => {
+    try {
+        const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+        const skip = (page - 1) * limit;
+
+        const filter = { recipient_id: req.user.id };
+        if (req.query.unread_only === 'true' || req.query.unread_only === '1') {
+            filter.is_read = false;
+        }
+
+        const [notifications, total, unreadCount] = await Promise.all([
+            Notification.find(filter)
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit),
+            Notification.countDocuments(filter),
+            Notification.countDocuments({ recipient_id: req.user.id, is_read: false })
+        ]);
+
+        res.json({
+            success: true,
+            notifications: notifications.map(n => ({
+                id: n._id.toString(),
+                type: n.type,
+                title: n.title,
+                message: n.message,
+                entity_type: n.entity_type,
+                entity_id: n.entity_id ? n.entity_id.toString() : null,
+                is_read: n.is_read,
+                read_at: n.read_at,
+                target_view: n.target_view,
+                created_at: n.createdAt
+            })),
+            total,
+            unread_count: unreadCount,
+            page,
+            total_pages: Math.ceil(total / limit) || 1
+        });
+    } catch (err) {
+        logger.error('Error fetching notifications', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// UNREAD COUNT: authenticated user only
+app.get('/api/notifications/unread-count', authenticateJWT, async (req, res) => {
+    try {
+        const unreadCount = await Notification.countDocuments({
+            recipient_id: req.user.id,
+            is_read: false
+        });
+        res.json({ success: true, unread_count: unreadCount });
+    } catch (err) {
+        logger.error('Error fetching notification unread count', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// MARK NOTIFICATION AS READ: authenticated recipient only (IDOR protected)
+app.patch('/api/notifications/:id/read', authenticateJWT, async (req, res) => {
+    try {
+        const idR = validateObjectId(req.params.id, 'Notification ID');
+        if (idR.error) return res.status(400).json({ message: idR.error });
+
+        const notif = await Notification.findById(idR.value);
+        if (!notif) return res.status(404).json({ message: 'Notification not found' });
+
+        // STRICT IDOR: verify recipient ownership
+        if (notif.recipient_id.toString() !== req.user.id) {
+            logger.warn('IDOR attempt: notification read access denied', {
+                requestId: req.requestId,
+                userId: req.user.id,
+                notificationId: idR.value
+            });
+            return res.status(403).json({ message: 'Forbidden: You do not have permission to modify this notification.' });
+        }
+
+        notif.is_read = true;
+        notif.read_at = new Date();
+        await notif.save();
+
+        res.json({
+            success: true,
+            notification: {
+                id: notif._id.toString(),
+                is_read: notif.is_read,
+                read_at: notif.read_at
+            }
+        });
+    } catch (err) {
+        logger.error('Error marking notification as read', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// MARK ALL AS READ: authenticated user only
+app.patch('/api/notifications/read-all', authenticateJWT, async (req, res) => {
+    try {
+        const result = await Notification.updateMany(
+            { recipient_id: req.user.id, is_read: false },
+            { $set: { is_read: true, read_at: new Date() } }
+        );
+        res.json({
+            success: true,
+            message: 'All notifications marked as read',
+            modified_count: result.modifiedCount
+        });
+    } catch (err) {
+        logger.error('Error marking all notifications as read', { requestId: req.requestId, error: err.message });
         res.status(500).json({ error: 'An internal error occurred' });
     }
 });

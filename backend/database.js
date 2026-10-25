@@ -31,12 +31,14 @@ const userSchema = new mongoose.Schema({
     // SECURITY: select:false — password is never returned in default queries
     password: { type: String, required: false, select: false },
     // SECURITY: role enum — only known roles can be stored; prevents arbitrary role injection
-    role: { type: String, required: true, enum: ['admin', 'teacher', 'student'] },
+    role: { type: String, required: true, enum: ['admin', 'teacher', 'student', 'parent'] },
     // Account status: active/inactive (inactive accounts cannot authenticate)
     status: { type: String, enum: ['active', 'inactive'], default: 'active' },
-    // Explicit entity linkages for student and teacher roles
+    // Explicit entity linkages for student, teacher, and parent roles
     student_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', default: null },
     teacher_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Teacher', default: null },
+    // P4.5: Multiple linked children for parent accounts
+    student_ids: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Student' }],
     otp: { type: String, select: false },
     otpExpires: { type: Date, select: false }
 }, { timestamps: true });
@@ -45,6 +47,7 @@ const studentSchema = new mongoose.Schema({
     full_name: String,
     id_number: { type: String, unique: true },
     class_name: String,
+    class_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Class', default: null },
     gender: { type: String, enum: ['Male', 'Female'] },
     contact: String
 }, { timestamps: true });
@@ -74,6 +77,26 @@ const Student = mongoose.model('Student', studentSchema);
 const Teacher = mongoose.model('Teacher', teacherSchema);
 const Class = mongoose.model('Class', classSchema);
 const Attendance = mongoose.model('Attendance', attendanceSchema);
+
+// P4.5: Parent-Student Relationship Model
+// Supports multiple parents per student, multiple students per parent,
+// prevents duplicate links, and records relationship type (Father, Mother, Guardian, etc.)
+const parentStudentSchema = new mongoose.Schema({
+    parent_user_id: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    student_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
+    relationship: {
+        type: String,
+        enum: ['Father', 'Mother', 'Guardian', 'Other'],
+        default: 'Guardian',
+        trim: true
+    }
+}, { timestamps: true });
+
+// Compound unique index: guarantees no duplicate link for the same parent-student pair
+parentStudentSchema.index({ parent_user_id: 1, student_id: 1 }, { unique: true });
+parentStudentSchema.index({ student_id: 1 });
+
+const ParentStudent = mongoose.model('ParentStudent', parentStudentSchema);
 
 // ---------------------------------------------------------------------------
 // ACADEMIC FOUNDATION SCHEMAS & MODELS (P2 #1)
@@ -206,7 +229,7 @@ const noticeSchema = new mongoose.Schema({
     content: { type: String, required: true, trim: true, maxlength: 2000 },
     author_id: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     author_name: { type: String, default: 'Administration', trim: true, maxlength: 100 },
-    target_role: { type: String, required: true, enum: ['all', 'teacher', 'student'], default: 'all' },
+    target_role: { type: String, required: true, enum: ['all', 'teacher', 'student', 'parent'], default: 'all' },
     priority: { type: String, required: true, enum: ['normal', 'urgent'], default: 'normal' },
     status: { type: String, enum: ['active', 'archived'], default: 'active' },
     expires_at: { type: Date, default: null }
@@ -214,9 +237,31 @@ const noticeSchema = new mongoose.Schema({
 
 noticeSchema.index({ status: 1, target_role: 1, createdAt: -1 });
 
+// 4. In-App Notification Schema & Model (P4.4)
+const notificationSchema = new mongoose.Schema({
+    recipient_id: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    type: {
+        type: String,
+        required: true,
+        enum: ['notice', 'mark', 'attendance', 'system', 'other'],
+        default: 'notice'
+    },
+    title: { type: String, required: true, trim: true, maxlength: 150 },
+    message: { type: String, required: true, trim: true, maxlength: 1000 },
+    entity_type: { type: String, default: null, trim: true },
+    entity_id: { type: mongoose.Schema.Types.ObjectId, default: null },
+    is_read: { type: Boolean, default: false },
+    read_at: { type: Date, default: null },
+    target_view: { type: String, default: null, trim: true }
+}, { timestamps: true });
+
+notificationSchema.index({ recipient_id: 1, is_read: 1, createdAt: -1 });
+notificationSchema.index({ recipient_id: 1, entity_type: 1, entity_id: 1 });
+
 const Setting = mongoose.model('Setting', settingSchema);
 const TimetableSlot = mongoose.model('TimetableSlot', timetableSlotSchema);
 const Notice = mongoose.model('Notice', noticeSchema);
+const Notification = mongoose.model('Notification', notificationSchema);
 
 async function initDB() {
     try {
@@ -270,5 +315,7 @@ module.exports = {
     Mark,
     Setting,
     TimetableSlot,
-    Notice
+    Notice,
+    Notification,
+    ParentStudent
 };

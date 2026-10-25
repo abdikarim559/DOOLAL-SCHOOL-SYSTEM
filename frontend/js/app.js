@@ -16,6 +16,8 @@ const API_URL = '/api';
 
 const app = {
     token: localStorage.getItem('school_token'),
+    currentUser: null,
+    currentRole: null,
     
     // Data caches for search/filter
     _students: [],
@@ -87,8 +89,16 @@ const app = {
         this.chartCtx = document.getElementById('attendanceChart');
         this.genderChartCtx = document.getElementById('genderChart');
         this.bellBadge = document.getElementById('bell-badge');
+        this.notifDropdown = document.getElementById('notification-dropdown');
+        this.notifList = document.getElementById('notification-list');
+        this.notifBellBtn = document.getElementById('notification-bell-btn');
+        this.notifMarkAllBtn = document.getElementById('notif-mark-all-btn');
+        this.notifUnreadPill = document.getElementById('notif-unread-pill');
         this.globalSearchInput = document.getElementById('global-search-input');
         this.searchResults = document.getElementById('search-results');
+        this.userAvatar = document.getElementById('header-user-avatar');
+        this.userName = document.getElementById('header-user-name');
+        this.userRole = document.getElementById('header-user-role');
 
         // Set initial theme icon
         if (this.themeToggleBtn) {
@@ -244,20 +254,156 @@ const app = {
                 }
             });
         });
+
+        // In-App Notifications (P4.4)
+        if (this.notifBellBtn) {
+            this.notifBellBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.toggleNotificationDropdown();
+            });
+        }
+        if (this.notifMarkAllBtn) {
+            this.notifMarkAllBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.markAllNotificationsAsRead();
+            });
+        }
+        document.addEventListener('click', (e) => {
+            if (this.notifDropdown && !this.notifDropdown.classList.contains('hidden')) {
+                if (!e.target.closest('#notification-dropdown') && !e.target.closest('#notification-bell-btn')) {
+                    this.notifDropdown.classList.add('hidden');
+                }
+            }
+        });
     },
 
     /* =========================================================
-       AUTH
+       AUTH & USER PROFILE (P4.1)
        ========================================================= */
-    checkAuth() {
+    async checkAuth() {
         if (this.token) {
             this.loginSection.classList.add('hidden');
             this.appSection.classList.remove('hidden');
-            this.loadDashboard();
+            const user = await this.loadUserProfile();
+            if (user) {
+                this.loadDashboard();
+                this.loadUnreadNotificationCount();
+            }
         } else {
+            this.currentUser = null;
+            this.currentRole = null;
+            this.applyRoleNavigation('admin');
             this.loginSection.classList.remove('hidden');
             this.appSection.classList.add('hidden');
         }
+    },
+
+    async loadUserProfile() {
+        if (!this.token) return null;
+        try {
+            const res = await fetch(`${API_URL}/auth/me`, {
+                headers: { 'Authorization': `Bearer ${this.token}` }
+            });
+            if (res.ok) {
+                const data = await res.json();
+                this.currentUser = data;
+                this.currentRole = data.role;
+                this.applyRoleNavigation(data.role);
+                this.updateHeaderUserInfo(data);
+                return data;
+            } else if (res.status === 401 || res.status === 403) {
+                this.showNotification('Session expired or account deactivated. Please log in again.', true);
+                this.logout();
+                return null;
+            } else {
+                this.applyRoleNavigation('admin');
+                return null;
+            }
+        } catch (err) {
+            console.error('Error fetching user profile:', err);
+            this.applyRoleNavigation('admin');
+            return null;
+        }
+    },
+
+    applyRoleNavigation(role) {
+        const activeRole = role || 'admin';
+        const navItems = document.querySelectorAll('.sidebar-nav .nav-item');
+        navItems.forEach(item => {
+            const rolesAttr = item.getAttribute('data-roles');
+            if (rolesAttr) {
+                const allowedRoles = rolesAttr.split(',').map(r => r.trim());
+                if (allowedRoles.includes(activeRole)) {
+                    item.classList.remove('hidden');
+                } else {
+                    item.classList.add('hidden');
+                    if (item.classList.contains('active')) {
+                        item.classList.remove('active');
+                    }
+                }
+            }
+        });
+
+        // Hide entire nav-groups if all items inside are hidden
+        const navGroups = document.querySelectorAll('.sidebar-nav .nav-group');
+        navGroups.forEach(group => {
+            const visibleItems = group.querySelectorAll('.nav-item:not(.hidden)');
+            if (visibleItems.length === 0) {
+                group.classList.add('hidden');
+            } else {
+                group.classList.remove('hidden');
+            }
+        });
+
+        // Ensure active nav item is valid for this role
+        const activeNav = document.querySelector('.sidebar-nav .nav-item.active:not(.hidden)');
+        if (!activeNav) {
+            const firstNav = document.querySelector('.sidebar-nav .nav-item:not(.hidden)');
+            if (firstNav) {
+                this.navigate(firstNav);
+            }
+        }
+    },
+
+    updateHeaderUserInfo(userData) {
+        if (!userData) return;
+        const avatarEl = this.userAvatar || document.getElementById('header-user-avatar');
+        const nameEl = this.userName || document.getElementById('header-user-name');
+        const roleEl = this.userRole || document.getElementById('header-user-role');
+
+        let displayName = userData.username || 'User';
+        let displayRole = userData.role ? (userData.role.charAt(0).toUpperCase() + userData.role.slice(1)) : 'User';
+        let avatarChar = displayName.charAt(0).toUpperCase();
+
+        if (userData.role === 'admin') {
+            displayRole = 'Administrator';
+        } else if (userData.role === 'teacher') {
+            if (userData.profile && userData.profile.name) {
+                displayName = userData.profile.name;
+                avatarChar = displayName.charAt(0).toUpperCase();
+            }
+            if (userData.profile && userData.profile.subject) {
+                displayRole = `Teacher (${userData.profile.subject})`;
+            } else {
+                displayRole = 'Teacher';
+            }
+        } else if (userData.role === 'student') {
+            if (userData.profile && userData.profile.full_name) {
+                displayName = userData.profile.full_name;
+                avatarChar = displayName.charAt(0).toUpperCase();
+            }
+            if (userData.profile && userData.profile.class_name) {
+                displayRole = `Student (${userData.profile.class_name})`;
+            } else {
+                displayRole = 'Student';
+            }
+        } else if (userData.role === 'parent') {
+            displayRole = 'Parent / Guardian';
+        }
+
+        if (avatarEl) avatarEl.textContent = avatarChar;
+        if (nameEl) nameEl.textContent = displayName;
+        if (roleEl) roleEl.textContent = displayRole;
     },
 
     async sendOTP(e) {
@@ -316,7 +462,7 @@ const app = {
                 this.token = data.token;
                 localStorage.setItem('school_token', data.token);
                 this.showNotification('Login successful!');
-                this.checkAuth();
+                await this.checkAuth();
                 this.emailForm.classList.remove('hidden');
                 this.otpForm.classList.add('hidden');
                 this.otpBoxes.forEach(b => b.value = '');
@@ -334,10 +480,19 @@ const app = {
 
     logout() {
         this.token = null;
+        this.currentUser = null;
+        this.currentRole = null;
         localStorage.removeItem('school_token');
         this._students = [];
         this._teachers = [];
         this._classes = [];
+        this.applyRoleNavigation('admin');
+        const avatarEl = this.userAvatar || document.getElementById('header-user-avatar');
+        const nameEl = this.userName || document.getElementById('header-user-name');
+        const roleEl = this.userRole || document.getElementById('header-user-role');
+        if (avatarEl) avatarEl.textContent = 'A';
+        if (nameEl) nameEl.textContent = 'Admin';
+        if (roleEl) roleEl.textContent = 'Administrator';
         this.checkAuth();
     },
 
@@ -345,6 +500,18 @@ const app = {
        NAVIGATION
        ========================================================= */
     navigate(navElement) {
+        if (!navElement || navElement.classList.contains('hidden')) return;
+
+        // Role authorization check for navigation target
+        const rolesAttr = navElement.getAttribute('data-roles');
+        if (rolesAttr && this.currentRole) {
+            const allowedRoles = rolesAttr.split(',').map(r => r.trim());
+            if (!allowedRoles.includes(this.currentRole)) {
+                this.showNotification('Access denied for your role', true);
+                return;
+            }
+        }
+
         this.navItems.forEach(i => i.classList.remove('active'));
         navElement.classList.add('active');
 
@@ -354,8 +521,10 @@ const app = {
             s.classList.remove('active');
         });
         const target = document.getElementById(targetId);
-        target.classList.remove('hidden');
-        target.classList.add('active');
+        if (target) {
+            target.classList.remove('hidden');
+            target.classList.add('active');
+        }
 
         // Update breadcrumb
         const pageName = navElement.querySelector('span')?.textContent || 'Dashboard';
@@ -365,6 +534,9 @@ const app = {
 
         // Load data
         if (targetId === 'dashboard-view') this.loadDashboard();
+        else if (targetId === 'student-profile-view') this.loadStudentProfile();
+        else if (targetId === 'teacher-profile-view') this.loadTeacherProfile();
+        else if (targetId === 'student-attendance-view') this.loadStudentAttendance();
         else if (targetId === 'students-view') this.loadStudents();
         else if (targetId === 'teachers-view') this.loadTeachers();
         else if (targetId === 'classes-view') this.loadClasses();
@@ -381,6 +553,9 @@ const app = {
         else if (targetId === 'settings-view') { this.loadSettings(); }
         else if (targetId === 'timetable-view') { this.populateTimetableFilters().then(() => this.loadTimetable()); }
         else if (targetId === 'notices-view') { this.loadNotices(); }
+        else if (targetId === 'parent-children-view') { this.loadParentChildren(); }
+        else if (targetId === 'parent-attendance-view') { this.loadParentAttendance(); }
+        else if (targetId === 'parent-results-view') { this.loadParentResults(); }
 
         // Close mobile sidebar
         this.closeMobileSidebar();
@@ -388,7 +563,9 @@ const app = {
 
     navigateTo(viewId) {
         const navEl = document.querySelector(`.nav-item[data-target="${viewId}"]`);
-        if (navEl) this.navigate(navEl);
+        if (navEl && !navEl.classList.contains('hidden')) {
+            this.navigate(navEl);
+        }
     },
 
     /* =========================================================
@@ -456,6 +633,36 @@ const app = {
        DASHBOARD
        ========================================================= */
     async loadDashboard() {
+        const adminDash = document.getElementById('admin-dashboard-container');
+        const studentDash = document.getElementById('student-dashboard-container');
+        const teacherDash = document.getElementById('teacher-dashboard-container');
+        const parentDash = document.getElementById('parent-dashboard-container');
+
+        if (this.currentRole === 'student') {
+            if (adminDash) adminDash.classList.add('hidden');
+            if (studentDash) studentDash.classList.remove('hidden');
+            if (teacherDash) teacherDash.classList.add('hidden');
+            if (parentDash) parentDash.classList.add('hidden');
+            return this.loadStudentDashboard();
+        } else if (this.currentRole === 'teacher') {
+            if (adminDash) adminDash.classList.add('hidden');
+            if (studentDash) studentDash.classList.add('hidden');
+            if (teacherDash) teacherDash.classList.remove('hidden');
+            if (parentDash) parentDash.classList.add('hidden');
+            return this.loadTeacherDashboard();
+        } else if (this.currentRole === 'parent') {
+            if (adminDash) adminDash.classList.add('hidden');
+            if (studentDash) studentDash.classList.add('hidden');
+            if (teacherDash) teacherDash.classList.add('hidden');
+            if (parentDash) parentDash.classList.remove('hidden');
+            return this.loadParentDashboard();
+        } else {
+            if (adminDash) adminDash.classList.remove('hidden');
+            if (studentDash) studentDash.classList.add('hidden');
+            if (teacherDash) teacherDash.classList.add('hidden');
+            if (parentDash) parentDash.classList.add('hidden');
+        }
+
         // Show skeletons
         ['stat-students', 'stat-teachers', 'stat-classes', 'stat-attendance'].forEach(id => {
             const el = document.getElementById(id);
@@ -505,6 +712,712 @@ const app = {
 
         this.initCharts();
         this.loadDashboardNotices();
+    },
+
+    async loadStudentDashboard() {
+        const studentDash = document.getElementById('student-dashboard-container');
+        if (!studentDash) return;
+
+        try {
+            const data = await this.apiCall('/student/dashboard');
+            if (!data) return;
+
+            const unlinkedAlert = document.getElementById('student-unlinked-alert');
+            if (!data.linked) {
+                if (unlinkedAlert) unlinkedAlert.classList.remove('hidden');
+                // Zero out dashboard
+                const nameEl = document.getElementById('student-dash-name');
+                if (nameEl) nameEl.textContent = this.currentUser ? this.currentUser.username : 'Student';
+                const idEl = document.getElementById('student-dash-id');
+                if (idEl) idEl.textContent = 'ID: Unlinked';
+                const classEl = document.getElementById('student-dash-class');
+                if (classEl) classEl.textContent = 'Class: Unassigned';
+                const rateEl = document.getElementById('student-stat-att-rate');
+                if (rateEl) rateEl.textContent = '0%';
+                const presEl = document.getElementById('student-stat-present');
+                if (presEl) presEl.textContent = '0';
+                const lateEl = document.getElementById('student-stat-late-excused');
+                if (lateEl) lateEl.textContent = '0';
+                const absEl = document.getElementById('student-stat-absent');
+                if (absEl) absEl.textContent = '0';
+                return;
+            }
+
+            if (unlinkedAlert) unlinkedAlert.classList.add('hidden');
+
+            // 1. Profile banner
+            const p = data.profile || {};
+            const nameEl = document.getElementById('student-dash-name');
+            if (nameEl) nameEl.textContent = p.full_name || 'Student';
+            const idEl = document.getElementById('student-dash-id');
+            if (idEl) idEl.textContent = `ID: ${p.id_number || '—'}`;
+            const classEl = document.getElementById('student-dash-class');
+            if (classEl) classEl.textContent = `Class: ${p.class_name || '—'}`;
+
+            // 2. Attendance summary
+            const att = data.attendance || {};
+            const rate = att.attendance_rate !== undefined ? att.attendance_rate : 0;
+            const rateEl = document.getElementById('student-stat-att-rate');
+            if (rateEl) rateEl.textContent = `${rate}%`;
+            const presEl = document.getElementById('student-stat-present');
+            if (presEl) presEl.textContent = att.present || 0;
+            const lateEl = document.getElementById('student-stat-late-excused');
+            if (lateEl) lateEl.textContent = (att.late || 0) + (att.excused || 0);
+            const lateLbl = document.getElementById('student-stat-late-label');
+            if (lateLbl) lateLbl.textContent = `Late: ${att.late || 0} | Excused: ${att.excused || 0}`;
+            const absEl = document.getElementById('student-stat-absent');
+            if (absEl) absEl.textContent = att.absent || 0;
+            const totLbl = document.getElementById('student-stat-total-label');
+            if (totLbl) totLbl.textContent = `Total Days: ${att.total_days || 0}`;
+
+            const attBadge = document.getElementById('student-stat-att-badge');
+            const attIcon = document.getElementById('student-att-icon');
+            if (att.threshold_warning) {
+                if (attBadge) {
+                    attBadge.className = 'stat-change negative';
+                    attBadge.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> Below ${att.min_attendance_threshold}% Minimum`;
+                }
+                if (attIcon) {
+                    attIcon.style.background = 'rgba(239, 68, 68, 0.12)';
+                    attIcon.style.color = '#ef4444';
+                }
+            } else {
+                if (attBadge) {
+                    attBadge.className = 'stat-change positive';
+                    attBadge.innerHTML = `<i class="fa-solid fa-check"></i> In Good Standing`;
+                }
+                if (attIcon) {
+                    attIcon.style.background = 'var(--success-bg)';
+                    attIcon.style.color = 'var(--success)';
+                }
+            }
+
+            // 3. Today's Timetable
+            const dayEl = document.getElementById('student-dash-today-name');
+            if (dayEl) dayEl.textContent = data.today_day || 'Today';
+
+            const ttContainer = document.getElementById('student-dash-timetable-list');
+            if (ttContainer) {
+                const slots = data.today_timetable || [];
+                if (slots.length === 0) {
+                    ttContainer.innerHTML = `
+                        <div style="padding: 24px; text-align: center; color: var(--text-secondary); font-size: var(--text-sm);">
+                            <i class="fa-solid fa-calendar-xmark" style="font-size: 28px; margin-bottom: 8px; opacity: 0.5; display: block;"></i>
+                            No classes scheduled for today.
+                        </div>`;
+                } else {
+                    ttContainer.innerHTML = slots.map(s => `
+                        <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid var(--border-primary); gap: 12px;">
+                            <div style="display: flex; align-items: center; gap: 12px;">
+                                <div style="background: rgba(99, 102, 241, 0.1); color: #6366f1; padding: 6px 10px; border-radius: 6px; font-weight: 700; font-size: var(--text-xs); white-space: nowrap;">
+                                    ${this.escapeHtml(s.start_time)} - ${this.escapeHtml(s.end_time)}
+                                </div>
+                                <div>
+                                    <h4 style="margin: 0; font-size: var(--text-sm); font-weight: 600;">${this.escapeHtml(s.subject_name)}</h4>
+                                    <span style="font-size: var(--text-xs); color: var(--text-secondary);">Teacher: ${this.escapeHtml(s.teacher_name)}</span>
+                                </div>
+                            </div>
+                            ${s.room ? `<span class="badge" style="background: var(--bg-surface); border: 1px solid var(--border-primary); font-size: var(--text-xs);">Room ${this.escapeHtml(s.room)}</span>` : ''}
+                        </div>
+                    `).join('');
+                }
+            }
+
+            // 4. Recent Grades
+            const marksContainer = document.getElementById('student-dash-marks-list');
+            if (marksContainer) {
+                const marks = data.recent_marks || [];
+                if (marks.length === 0) {
+                    marksContainer.innerHTML = `
+                        <div style="padding: 24px; text-align: center; color: var(--text-secondary); font-size: var(--text-sm);">
+                            <i class="fa-solid fa-file-lines" style="font-size: 28px; margin-bottom: 8px; opacity: 0.5; display: block;"></i>
+                            No exam grades recorded yet.
+                        </div>`;
+                } else {
+                    marksContainer.innerHTML = marks.map(m => `
+                        <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid var(--border-primary); gap: 12px;">
+                            <div>
+                                <h4 style="margin: 0; font-size: var(--text-sm); font-weight: 600;">${this.escapeHtml(m.subject_name)}</h4>
+                                <span style="font-size: var(--text-xs); color: var(--text-secondary);">${this.escapeHtml(m.exam_name)} ${m.exam_date ? `(${this.escapeHtml(m.exam_date)})` : ''}</span>
+                            </div>
+                            <div style="text-align: right;">
+                                <div style="font-weight: 700; font-size: var(--text-sm);">${m.marks_obtained} / ${m.total_marks} (${m.percentage}%)</div>
+                                <span class="badge ${m.is_pass ? 'badge-success' : 'badge-danger'}" style="font-size: var(--text-xs); padding: 2px 6px;">
+                                    Grade: ${this.escapeHtml(m.grade)} (${m.is_pass ? 'Pass' : 'Fail'})
+                                </span>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+            }
+
+            // 5. Notices
+            const noticesContainer = document.getElementById('student-dash-notices-list');
+            if (noticesContainer) {
+                const notices = data.notices || [];
+                if (notices.length === 0) {
+                    noticesContainer.innerHTML = `
+                        <div style="padding: 24px; text-align: center; color: var(--text-secondary); font-size: var(--text-sm);">
+                            <i class="fa-solid fa-bell-slash" style="font-size: 28px; margin-bottom: 8px; opacity: 0.5; display: block;"></i>
+                            No active announcements.
+                        </div>`;
+                } else {
+                    noticesContainer.innerHTML = notices.map(n => `
+                        <div style="padding: 12px 16px; border-bottom: 1px solid var(--border-primary); display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+                            <div style="flex: 1;">
+                                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                                    ${n.priority === 'urgent' ? '<span class="badge badge-danger" style="font-size: 10px; padding: 2px 6px;">URGENT</span>' : ''}
+                                    <strong style="font-size: var(--text-sm);">${this.escapeHtml(n.title)}</strong>
+                                </div>
+                                <p style="font-size: var(--text-xs); color: var(--text-secondary); margin: 0; line-height: 1.4;">${this.escapeHtml(n.content.slice(0, 140))}${n.content.length > 140 ? '...' : ''}</p>
+                            </div>
+                            <span style="font-size: var(--text-xs); color: var(--text-secondary); white-space: nowrap;">
+                                ${new Date(n.created_at).toLocaleDateString()}
+                            </span>
+                        </div>
+                    `).join('');
+                }
+            }
+        } catch (err) {
+            console.error('Failed to load student dashboard:', err);
+        }
+    },
+
+    async loadStudentProfile() {
+        try {
+            const data = await this.apiCall('/auth/me');
+            if (!data) return;
+
+            const p = data.profile || {};
+            const fullnameEl = document.getElementById('prof-student-fullname');
+            if (fullnameEl) fullnameEl.textContent = p.full_name || data.username || 'Student';
+
+            const idnumEl = document.getElementById('prof-student-idnum');
+            if (idnumEl) idnumEl.textContent = `ID: ${p.id_number || '—'}`;
+
+            const classEl = document.getElementById('prof-student-classname');
+            if (classEl) classEl.textContent = `Class: ${p.class_name || '—'}`;
+
+            const tableIdnum = document.getElementById('prof-table-idnum');
+            if (tableIdnum) tableIdnum.textContent = p.id_number || '—';
+
+            const tableClass = document.getElementById('prof-table-classname');
+            if (tableClass) tableClass.textContent = p.class_name || '—';
+
+            const tableClassId = document.getElementById('prof-table-classid');
+            if (tableClassId) tableClassId.textContent = p.class_id || 'Not linked to class ID';
+
+            const tableGender = document.getElementById('prof-table-gender');
+            if (tableGender) tableGender.textContent = p.gender || '—';
+
+            const tableContact = document.getElementById('prof-table-contact');
+            if (tableContact) tableContact.textContent = p.contact || '—';
+
+            const tableUsername = document.getElementById('prof-table-username');
+            if (tableUsername) tableUsername.textContent = data.username || '—';
+
+            const tableEmail = document.getElementById('prof-table-email');
+            if (tableEmail) tableEmail.textContent = data.email || '—';
+        } catch (err) {
+            console.error('Failed to load student profile:', err);
+        }
+    },
+
+    /* =========================================================
+       TEACHER PORTAL (P4.3)
+       ========================================================= */
+    async loadTeacherDashboard() {
+        const teacherDash = document.getElementById('teacher-dashboard-container');
+        if (!teacherDash) return;
+
+        try {
+            const data = await this.apiCall('/teacher/dashboard');
+            if (!data) return;
+
+            const unlinkedAlert = document.getElementById('teacher-unlinked-alert');
+            if (!data.linked) {
+                if (unlinkedAlert) unlinkedAlert.classList.remove('hidden');
+                const nameEl = document.getElementById('teacher-dash-name');
+                if (nameEl) nameEl.textContent = this.currentUser ? this.currentUser.username : 'Teacher';
+                const subjEl = document.getElementById('teacher-dash-subject');
+                if (subjEl) subjEl.textContent = 'Subject: Unassigned';
+                const emailEl = document.getElementById('teacher-dash-email');
+                if (emailEl) emailEl.textContent = this.currentUser ? this.currentUser.email : '—';
+                const statClasses = document.getElementById('teacher-stat-classes');
+                if (statClasses) statClasses.textContent = '0';
+                const statSubjects = document.getElementById('teacher-stat-subjects');
+                if (statSubjects) statSubjects.textContent = '0';
+                const statStudents = document.getElementById('teacher-stat-students');
+                if (statStudents) statStudents.textContent = '0';
+                const statToday = document.getElementById('teacher-stat-today-classes');
+                if (statToday) statToday.textContent = '0';
+                return;
+            }
+
+            if (unlinkedAlert) unlinkedAlert.classList.add('hidden');
+
+            // 1. Profile banner
+            const p = data.profile || {};
+            const nameEl = document.getElementById('teacher-dash-name');
+            if (nameEl) nameEl.textContent = p.name || 'Teacher';
+            const subjEl = document.getElementById('teacher-dash-subject');
+            if (subjEl) subjEl.textContent = `Subject: ${p.subject || p.specialization || 'General'}`;
+            const emailEl = document.getElementById('teacher-dash-email');
+            if (emailEl) emailEl.textContent = p.email || '—';
+
+            // 2. Summary stats
+            const stats = data.stats || {};
+            const statClasses = document.getElementById('teacher-stat-classes');
+            if (statClasses) statClasses.textContent = stats.assigned_classes_count || 0;
+            const statSubjects = document.getElementById('teacher-stat-subjects');
+            if (statSubjects) statSubjects.textContent = stats.assigned_subjects_count || 0;
+            const statStudents = document.getElementById('teacher-stat-students');
+            if (statStudents) statStudents.textContent = stats.total_students_count || 0;
+            const statToday = document.getElementById('teacher-stat-today-classes');
+            if (statToday) statToday.textContent = stats.today_classes_count || 0;
+
+            const badgeCount = document.getElementById('teacher-assigned-badge');
+            if (badgeCount) badgeCount.textContent = `${stats.assigned_subjects_count || 0} Active`;
+
+            // 3. Today's Timetable
+            const schedContainer = document.getElementById('teacher-today-schedule-list');
+            if (schedContainer) {
+                const slots = data.today_timetable || [];
+                if (slots.length === 0) {
+                    schedContainer.innerHTML = `
+                        <div style="padding: 20px; text-align: center; color: var(--text-secondary); font-size: var(--text-sm);">
+                            <i class="fa-solid fa-calendar-check" style="font-size: 24px; margin-bottom: 8px; opacity: 0.5; display: block;"></i>
+                            No classes scheduled for today.
+                        </div>`;
+                } else {
+                    schedContainer.innerHTML = slots.map(s => `
+                        <div class="teacher-schedule-item">
+                            <div style="display: flex; align-items: center; gap: 12px;">
+                                <span class="schedule-time-badge">
+                                    <i class="fa-regular fa-clock"></i> ${this.escapeHtml(s.start_time)} - ${this.escapeHtml(s.end_time)}
+                                </span>
+                                <div>
+                                    <strong style="font-size: var(--text-sm); display: block;">${this.escapeHtml(s.subject_name)}</strong>
+                                    <span style="font-size: var(--text-xs); color: var(--text-secondary);"><i class="fa-solid fa-school"></i> ${this.escapeHtml(s.class_name)}</span>
+                                </div>
+                            </div>
+                            <span class="badge" style="background: var(--bg-surface); border: 1px solid var(--border-primary); font-size: 11px;">
+                                ${s.room ? `Room ${this.escapeHtml(s.room)}` : `Period ${s.period_number || 1}`}
+                            </span>
+                        </div>
+                    `).join('');
+                }
+            }
+
+            // 4. Assigned Subjects
+            const subjContainer = document.getElementById('teacher-assigned-subjects-list');
+            if (subjContainer) {
+                const subjects = data.assigned_subjects || [];
+                if (subjects.length === 0) {
+                    subjContainer.innerHTML = `
+                        <div style="padding: 20px; text-align: center; color: var(--text-secondary); font-size: var(--text-sm);">
+                            <i class="fa-solid fa-book-open" style="font-size: 24px; margin-bottom: 8px; opacity: 0.5; display: block;"></i>
+                            No subjects assigned yet.
+                        </div>`;
+                } else {
+                    subjContainer.innerHTML = subjects.map(s => `
+                        <div class="teacher-subject-item">
+                            <div>
+                                <strong style="font-size: var(--text-sm); display: block;">${this.escapeHtml(s.subject_name)}</strong>
+                                <span style="font-size: var(--text-xs); color: var(--text-secondary);"><i class="fa-solid fa-users"></i> Class: ${this.escapeHtml(s.class_name)}</span>
+                            </div>
+                            <div style="display: flex; gap: 6px; align-items: center;">
+                                ${s.subject_code ? `<span class="badge" style="background: rgba(99, 102, 241, 0.1); color: #6366f1; font-size: 11px;">${this.escapeHtml(s.subject_code)}</span>` : ''}
+                                <button class="btn-secondary btn-sm" onclick="app.navigateTo('marks-view')" style="padding: 2px 8px; font-size: 11px;">Marks</button>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+            }
+
+            // 5. Recent Marks
+            const marksContainer = document.getElementById('teacher-recent-marks-list');
+            if (marksContainer) {
+                const marks = data.recent_marks || [];
+                if (marks.length === 0) {
+                    marksContainer.innerHTML = `
+                        <div style="padding: 20px; text-align: center; color: var(--text-secondary); font-size: var(--text-sm);">
+                            <i class="fa-solid fa-file-pen" style="font-size: 24px; margin-bottom: 8px; opacity: 0.5; display: block;"></i>
+                            No exam marks recorded yet.
+                        </div>`;
+                } else {
+                    marksContainer.innerHTML = marks.map(m => `
+                        <div class="teacher-mark-item">
+                            <div>
+                                <strong style="font-size: var(--text-sm); display: block;">${this.escapeHtml(m.student_name)}</strong>
+                                <span style="font-size: var(--text-xs); color: var(--text-secondary);">${this.escapeHtml(m.exam_name)} ${m.date ? `(${this.escapeHtml(m.date)})` : ''}</span>
+                            </div>
+                            <div style="text-align: right;">
+                                <div style="font-weight: 700; font-size: var(--text-sm);">${m.score} / ${m.maximum_marks}</div>
+                                <span class="badge badge-success" style="font-size: 10px; padding: 1px 6px;">Grade: ${this.escapeHtml(m.grade || '—')}</span>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+            }
+
+            // 6. Notices
+            const noticesContainer = document.getElementById('teacher-notices-list');
+            if (noticesContainer) {
+                const notices = data.notices || [];
+                if (notices.length === 0) {
+                    noticesContainer.innerHTML = `
+                        <div style="padding: 20px; text-align: center; color: var(--text-secondary); font-size: var(--text-sm);">
+                            <i class="fa-solid fa-bell-slash" style="font-size: 24px; margin-bottom: 8px; opacity: 0.5; display: block;"></i>
+                            No active announcements.
+                        </div>`;
+                } else {
+                    noticesContainer.innerHTML = notices.map(n => `
+                        <div style="padding: 10px 14px; border-bottom: 1px solid var(--border-primary); display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+                            <div style="flex: 1; min-width: 0;">
+                                <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 2px;">
+                                    ${n.priority === 'urgent' ? '<span class="badge badge-danger" style="font-size: 9px; padding: 1px 5px;">URGENT</span>' : ''}
+                                    <strong style="font-size: 13px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${this.escapeHtml(n.title)}</strong>
+                                </div>
+                                <p style="font-size: 11px; color: var(--text-secondary); margin: 0; line-height: 1.3;">${this.escapeHtml(n.content.slice(0, 100))}${n.content.length > 100 ? '...' : ''}</p>
+                            </div>
+                            <span style="font-size: 11px; color: var(--text-muted); white-space: nowrap;">
+                                ${new Date(n.created_at || n.date).toLocaleDateString()}
+                            </span>
+                        </div>
+                    `).join('');
+                }
+            }
+        } catch (err) {
+            console.error('Failed to load teacher dashboard:', err);
+        }
+    },
+
+    async loadTeacherProfile() {
+        try {
+            const data = await this.apiCall('/auth/me');
+            if (!data) return;
+
+            const p = data.profile || {};
+            const fullnameEl = document.getElementById('prof-teacher-fullname');
+            if (fullnameEl) fullnameEl.textContent = p.name || data.username || 'Teacher';
+
+            const subjEl = document.getElementById('prof-teacher-subject');
+            if (subjEl) subjEl.textContent = `Subject: ${p.subject || 'General'}`;
+
+            const specEl = document.getElementById('prof-teacher-specialization');
+            if (specEl) specEl.textContent = `Specialization: ${p.specialization || 'General'}`;
+
+            const tSubj = document.getElementById('prof-table-t-subject');
+            if (tSubj) tSubj.textContent = p.subject || 'General';
+
+            const tSpec = document.getElementById('prof-table-t-spec');
+            if (tSpec) tSpec.textContent = p.specialization || '—';
+
+            const tQual = document.getElementById('prof-table-t-qual');
+            if (tQual) tQual.textContent = p.qualification || '—';
+
+            const tStatus = document.getElementById('prof-table-t-status');
+            if (tStatus) tStatus.textContent = p.status ? (p.status.charAt(0).toUpperCase() + p.status.slice(1)) : 'Active';
+
+            const tEmail = document.getElementById('prof-table-t-email');
+            if (tEmail) tEmail.textContent = p.email || data.email || '—';
+
+            const tPhone = document.getElementById('prof-table-t-phone');
+            if (tPhone) tPhone.textContent = p.phone || '—';
+
+            const tUser = document.getElementById('prof-table-t-username');
+            if (tUser) tUser.textContent = data.username || '—';
+        } catch (err) {
+            console.error('Failed to load teacher profile:', err);
+        }
+    },
+
+    /* =========================================================
+       IN-APP NOTIFICATIONS (P4.4)
+       ========================================================= */
+    async loadUnreadNotificationCount() {
+        if (!this.token) return;
+        try {
+            const res = await this.apiCall('/notifications/unread-count');
+            if (!res) return;
+            const count = res.unread_count || 0;
+            const badge = document.getElementById('bell-badge');
+            const pill = document.getElementById('notif-unread-pill');
+
+            if (badge) {
+                if (count > 0) {
+                    badge.textContent = count > 99 ? '99+' : count;
+                    badge.classList.remove('hidden');
+                } else {
+                    badge.classList.add('hidden');
+                    badge.textContent = '0';
+                }
+            }
+
+            if (pill) {
+                pill.textContent = `${count} new`;
+            }
+        } catch (err) {
+            console.error('Failed to load unread notifications count:', err);
+        }
+    },
+
+    toggleNotificationDropdown() {
+        const dropdown = document.getElementById('notification-dropdown');
+        if (!dropdown) return;
+
+        const isHidden = dropdown.classList.contains('hidden');
+        if (isHidden) {
+            dropdown.classList.remove('hidden');
+            this.loadNotifications();
+        } else {
+            dropdown.classList.add('hidden');
+        }
+    },
+
+    async loadNotifications() {
+        const listContainer = document.getElementById('notification-list');
+        if (!listContainer) return;
+
+        listContainer.innerHTML = `
+            <div style="padding: 24px; text-align: center; color: var(--text-muted); font-size: var(--text-sm);">
+                <i class="fa-solid fa-spinner fa-spin" style="font-size: 20px; margin-bottom: 8px; display: block;"></i>
+                Loading updates...
+            </div>`;
+
+        try {
+            const res = await this.apiCall('/notifications?limit=25');
+            if (!res || !Array.isArray(res.notifications)) {
+                listContainer.innerHTML = `
+                    <div class="notif-empty-state">
+                        <i class="fa-regular fa-bell-slash"></i>
+                        <p>No notifications found</p>
+                    </div>`;
+                return;
+            }
+
+            const notifs = res.notifications;
+            if (notifs.length === 0) {
+                listContainer.innerHTML = `
+                    <div class="notif-empty-state">
+                        <i class="fa-regular fa-bell-slash"></i>
+                        <p>You're all caught up!</p>
+                    </div>`;
+                return;
+            }
+
+            const iconMap = {
+                notice: { cls: 'notif-icon-notice', icon: 'fa-bullhorn' },
+                marks: { cls: 'notif-icon-marks', icon: 'fa-marker' },
+                attendance: { cls: 'notif-icon-attendance', icon: 'fa-clipboard-check' },
+                exam: { cls: 'notif-icon-exam', icon: 'fa-file-lines' },
+                system: { cls: 'notif-icon-system', icon: 'fa-shield-halved' }
+            };
+
+            listContainer.innerHTML = notifs.map(n => {
+                const conf = iconMap[n.type] || iconMap.system;
+                const timeStr = n.created_at ? new Date(n.created_at).toLocaleString() : '';
+                return `
+                    <div class="notification-item ${n.is_read ? 'read' : 'unread'}" data-id="${n.id}" data-target-view="${this.escapeHtml(n.target_view || '')}">
+                        <div class="notif-icon-box ${conf.cls}">
+                            <i class="fa-solid ${conf.icon}"></i>
+                        </div>
+                        <div class="notif-body">
+                            <h4 class="notif-title">${this.escapeHtml(n.title)}</h4>
+                            <p class="notif-message">${this.escapeHtml(n.message)}</p>
+                            <div class="notif-meta">
+                                <span><i class="fa-regular fa-clock"></i> ${this.escapeHtml(timeStr)}</span>
+                                ${n.is_read ? '<span style="color:var(--text-muted);">Read</span>' : '<span style="color:#6366f1;font-weight:600;">Unread</span>'}
+                            </div>
+                        </div>
+                        ${!n.is_read ? `
+                            <button class="notif-action-btn" title="Mark as read" onclick="app.markNotificationAsRead('${n.id}', event)">
+                                <i class="fa-solid fa-check"></i>
+                            </button>
+                        ` : ''}
+                    </div>
+                `;
+            }).join('');
+
+            // Bind click to navigate / mark read
+            listContainer.querySelectorAll('.notification-item').forEach(item => {
+                item.addEventListener('click', (e) => {
+                    if (e.target.closest('.notif-action-btn')) return;
+                    const id = item.getAttribute('data-id');
+                    const targetView = item.getAttribute('data-target-view');
+                    if (id) {
+                        this.markNotificationAsRead(id);
+                    }
+                    if (targetView) {
+                        const dropdown = document.getElementById('notification-dropdown');
+                        if (dropdown) dropdown.classList.add('hidden');
+                        this.navigateTo(targetView);
+                    }
+                });
+            });
+        } catch (err) {
+            console.error('Failed to load notifications:', err);
+            listContainer.innerHTML = `
+                <div class="notif-empty-state">
+                    <i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i>
+                    <p>Failed to load notifications</p>
+                </div>`;
+        }
+    },
+
+    async markNotificationAsRead(notifId, e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        try {
+            const res = await this.apiCall(`/notifications/${notifId}/read`, 'PATCH');
+            if (res && res.notification) {
+                const item = document.querySelector(`.notification-item[data-id="${notifId}"]`);
+                if (item) {
+                    item.classList.remove('unread');
+                    item.classList.add('read');
+                    const btn = item.querySelector('.notif-action-btn');
+                    if (btn) btn.remove();
+                }
+                this.loadUnreadNotificationCount();
+            }
+        } catch (err) {
+            console.error('Failed to mark notification as read:', err);
+        }
+    },
+
+    async markAllNotificationsAsRead() {
+        try {
+            const res = await this.apiCall('/notifications/read-all', 'PATCH');
+            if (res) {
+                this.showNotification('All notifications marked as read');
+                const items = document.querySelectorAll('.notification-item.unread');
+                items.forEach(item => {
+                    item.classList.remove('unread');
+                    item.classList.add('read');
+                    const btn = item.querySelector('.notif-action-btn');
+                    if (btn) btn.remove();
+                });
+                this.loadUnreadNotificationCount();
+            }
+        } catch (err) {
+            console.error('Failed to mark all notifications as read:', err);
+        }
+    },
+
+    async loadStudentAttendance() {
+        try {
+            let studentId = this.currentUser && this.currentUser.student_id;
+            if (!studentId) {
+                const me = await this.apiCall('/auth/me');
+                if (me && me.student_id) {
+                    studentId = me.student_id;
+                }
+            }
+
+            if (!studentId) {
+                const tbody = document.getElementById('student-attendance-table-body');
+                if (tbody) {
+                    tbody.innerHTML = `<tr><td colspan="3" style="text-align: center; padding: 24px; color: var(--text-secondary);">No linked student profile found. Please contact administration.</td></tr>`;
+                }
+                return;
+            }
+
+            const data = await this.apiCall(`/attendance/student/${studentId}`);
+            if (!data) return;
+
+            const summary = data.summary || {};
+            const rate = summary.attendance_rate !== undefined ? summary.attendance_rate : 0;
+
+            const rateEl = document.getElementById('student-att-page-rate');
+            if (rateEl) rateEl.textContent = `${rate}%`;
+            const presEl = document.getElementById('student-att-page-present');
+            if (presEl) presEl.textContent = summary.present || 0;
+            const presPctEl = document.getElementById('student-att-page-present-pct');
+            if (presPctEl) presPctEl.textContent = summary.total_days > 0 ? `${Math.round(((summary.present || 0) / summary.total_days) * 100)}% of total` : '0% of total';
+            const lateExcEl = document.getElementById('student-att-page-late-excused');
+            if (lateExcEl) lateExcEl.textContent = (summary.late || 0) + (summary.excused || 0);
+            const lateDetEl = document.getElementById('student-att-page-late-detail');
+            if (lateDetEl) lateDetEl.textContent = `Late: ${summary.late || 0} | Excused: ${summary.excused || 0}`;
+            const absEl = document.getElementById('student-att-page-absent');
+            if (absEl) absEl.textContent = summary.absent || 0;
+            const totEl = document.getElementById('student-att-page-total');
+            if (totEl) totEl.textContent = `Total: ${summary.total_days || 0} Days`;
+
+            // Threshold compliance
+            let minThreshold = 75;
+            const setting = await this.apiCall('/settings');
+            if (setting && typeof setting.min_attendance_percent === 'number') {
+                minThreshold = setting.min_attendance_percent;
+            }
+            const policyPctEl = document.getElementById('student-att-policy-pct');
+            if (policyPctEl) policyPctEl.textContent = `${minThreshold}%`;
+
+            const policyStatus = document.getElementById('student-att-policy-status');
+            const pageBadge = document.getElementById('student-att-page-badge');
+            const pageIcon = document.getElementById('student-att-page-icon');
+            const policyBox = document.getElementById('student-att-policy-box');
+
+            if (summary.total_days > 0 && rate < minThreshold) {
+                if (policyStatus) {
+                    policyStatus.className = 'badge badge-danger';
+                    policyStatus.style.background = 'rgba(239, 68, 68, 0.15)';
+                    policyStatus.style.color = '#ef4444';
+                    policyStatus.textContent = 'Non-Compliant (Low Attendance)';
+                }
+                if (policyBox) policyBox.style.borderLeftColor = '#ef4444';
+                if (pageBadge) {
+                    pageBadge.className = 'stat-change negative';
+                    pageBadge.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> Below ${minThreshold}% Policy`;
+                }
+                if (pageIcon) {
+                    pageIcon.style.background = 'rgba(239, 68, 68, 0.12)';
+                    pageIcon.style.color = '#ef4444';
+                }
+            } else {
+                if (policyStatus) {
+                    policyStatus.className = 'badge badge-success';
+                    policyStatus.style.background = 'var(--success-bg)';
+                    policyStatus.style.color = 'var(--success)';
+                    policyStatus.textContent = 'Compliant';
+                }
+                if (policyBox) policyBox.style.borderLeftColor = '#10b981';
+                if (pageBadge) {
+                    pageBadge.className = 'stat-change positive';
+                    pageBadge.innerHTML = `<i class="fa-solid fa-check"></i> In Good Standing`;
+                }
+                if (pageIcon) {
+                    pageIcon.style.background = 'var(--success-bg)';
+                    pageIcon.style.color = 'var(--success)';
+                }
+            }
+
+            // Table rows
+            const tbody = document.getElementById('student-attendance-table-body');
+            const records = data.records || [];
+            if (records.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="3" style="text-align: center; padding: 24px; color: var(--text-secondary);">No attendance records found.</td></tr>`;
+            } else {
+                const statusBadges = {
+                    'Present': '<span class="badge badge-success" style="background:var(--success-bg);color:var(--success);">Present</span>',
+                    'Late': '<span class="badge" style="background:rgba(245, 158, 11, 0.15);color:#f59e0b;">Late</span>',
+                    'Excused': '<span class="badge" style="background:rgba(59, 130, 246, 0.15);color:#3b82f6;">Excused</span>',
+                    'Absent': '<span class="badge badge-danger" style="background:rgba(239, 68, 68, 0.15);color:#ef4444;">Absent</span>'
+                };
+                tbody.innerHTML = records.map(r => {
+                    const dateObj = new Date(r.date + 'T00:00:00');
+                    const dayName = isNaN(dateObj) ? '—' : dateObj.toLocaleDateString('en-US', { weekday: 'long' });
+                    return `
+                        <tr>
+                            <td style="font-weight: 500;">${this.escapeHtml(r.date)}</td>
+                            <td>${this.escapeHtml(dayName)}</td>
+                            <td>${statusBadges[r.status] || this.escapeHtml(r.status)}</td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+        } catch (err) {
+            console.error('Failed to load student attendance:', err);
+        }
     },
 
     animateNumber(elementId, target, suffix = '') {
@@ -2552,8 +3465,15 @@ const app = {
             const students = await res.json();
             const sel = document.getElementById('results-filter-student');
             if (sel) {
-                sel.innerHTML = '<option value="">All Students</option>' + students.map(s =>
-                    `<option value="${s._id || s.id}">${this.escapeHtml(s.full_name)} (${this.escapeHtml(s.id_number || '')})</option>`).join('');
+                if (this.currentRole === 'student' && students.length === 1) {
+                    sel.innerHTML = `<option value="${students[0]._id || students[0].id}">${this.escapeHtml(students[0].full_name)}</option>`;
+                    sel.value = students[0]._id || students[0].id;
+                    sel.disabled = true;
+                } else {
+                    sel.disabled = false;
+                    sel.innerHTML = '<option value="">All Students</option>' + students.map(s =>
+                        `<option value="${s._id || s.id}">${this.escapeHtml(s.full_name)} (${this.escapeHtml(s.id_number || '')})</option>`).join('');
+                }
             }
         } catch (_) {}
 
@@ -2851,8 +3771,15 @@ const app = {
             const students = await res.json();
             const sel = document.getElementById('reports-filter-student');
             if (sel) {
-                sel.innerHTML = '<option value="">Select Student</option>' + students.map(s =>
-                    `<option value="${s._id || s.id}">${this.escapeHtml(s.full_name)} (${this.escapeHtml(s.id_number || '')})</option>`).join('');
+                if (this.currentRole === 'student' && students.length === 1) {
+                    sel.innerHTML = `<option value="${students[0]._id || students[0].id}">${this.escapeHtml(students[0].full_name)}</option>`;
+                    sel.value = students[0]._id || students[0].id;
+                    sel.disabled = true;
+                } else {
+                    sel.disabled = false;
+                    sel.innerHTML = '<option value="">Select Student</option>' + students.map(s =>
+                        `<option value="${s._id || s.id}">${this.escapeHtml(s.full_name)} (${this.escapeHtml(s.id_number || '')})</option>`).join('');
+                }
             }
         } catch (_) {}
 
@@ -2877,6 +3804,22 @@ const app = {
                     `<option value="${e._id || e.id}">${this.escapeHtml(e.name)}</option>`).join('');
             }
         } catch (_) {}
+
+        // 7. Role-specific Report Type configuration
+        const typeSel = document.getElementById('reports-type-select');
+        if (typeSel) {
+            if (this.currentRole === 'student') {
+                typeSel.innerHTML = '<option value="student">1. Student Academic Report</option>';
+                typeSel.value = 'student';
+            } else if (typeSel.options.length === 1) {
+                typeSel.innerHTML = `
+                    <option value="student">1. Student Academic Report</option>
+                    <option value="class">2. Class Performance Report</option>
+                    <option value="term">3. Term Summary Report</option>
+                    <option value="exam">4. Exam Analysis Report</option>
+                `;
+            }
+        }
     },
 
     async onReportAYChange() {
@@ -3623,7 +4566,9 @@ const app = {
                 ? '<span class="badge badge-danger">Administrator</span>'
                 : u.role === 'teacher'
                     ? '<span class="badge badge-info">Teacher</span>'
-                    : '<span class="badge badge-neutral">Student</span>';
+                    : u.role === 'parent'
+                        ? '<span class="badge" style="background:rgba(245,158,11,0.15);color:#d97706;border:1px solid rgba(245,158,11,0.3);">Parent</span>'
+                        : '<span class="badge badge-neutral">Student</span>';
 
             const uStatus = u.status || 'active';
             const statusBadge = uStatus === 'active'
@@ -3637,6 +4582,10 @@ const app = {
             } else if (u.role === 'teacher' && u.teacher_id) {
                 const t = u.teacher_id;
                 linkedEntity = `<span title="${this.escapeHtml(t.subject || '')}"><i class="fa-solid fa-chalkboard-user" style="margin-right:4px;color:var(--info-color);"></i>${this.escapeHtml(t.name || 'Teacher')} <small class="text-muted">(${this.escapeHtml(t.subject || '—')})</small></span>`;
+            } else if (u.role === 'parent') {
+                const count = (u.linked_children && u.linked_children.length) || 0;
+                const names = (u.linked_children || []).map(c => c.student ? c.student.full_name : '').filter(Boolean).join(', ');
+                linkedEntity = `<span title="${this.escapeHtml(names || 'No children linked')}"><i class="fa-solid fa-children" style="margin-right:4px;color:#d97706;"></i>${count} child${count === 1 ? '' : 'ren'} <small class="text-muted">(${this.escapeHtml(names || 'None linked')})</small></span>`;
             }
 
             const createdDate = u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—';
@@ -3734,6 +4683,8 @@ const app = {
         const roleSelect = document.getElementById('user-role');
         const studentGroup = document.getElementById('user-student-group');
         const teacherGroup = document.getElementById('user-teacher-group');
+        const parentGroup = document.getElementById('user-parent-children-group');
+        const userId = document.getElementById('user-id')?.value;
         const role = roleSelect ? roleSelect.value : 'student';
 
         if (studentGroup) {
@@ -3743,6 +4694,22 @@ const app = {
         if (teacherGroup) {
             if (role === 'teacher') teacherGroup.classList.remove('hidden');
             else teacherGroup.classList.add('hidden');
+        }
+        if (parentGroup) {
+            if (role === 'parent') {
+                parentGroup.classList.remove('hidden');
+                this.populateParentChildSelector();
+                if (userId) {
+                    this.loadParentChildrenInModal(userId);
+                } else {
+                    const listEl = document.getElementById('user-parent-children-list');
+                    if (listEl) listEl.innerHTML = '<span class="text-muted"><i class="fa-solid fa-info-circle"></i> Save parent account first, then edit it to link children.</span>';
+                    const linkRow = document.getElementById('user-parent-link-row');
+                    if (linkRow) linkRow.style.display = 'none';
+                }
+            } else {
+                parentGroup.classList.add('hidden');
+            }
         }
     },
 
@@ -4057,8 +5024,23 @@ const app = {
        ========================================================= */
     async populateTimetableFilters() {
         try {
-            const classes = await this.apiCall('/classes');
+            // For students: the backend auto-scopes timetable to their own class;
+            // hide the class filter so it doesn't confuse or mislead them.
+            const classFilterRow = document.getElementById('timetable-class-filter-row');
+            const classFilterLabel = document.querySelector('label[for="timetable-class-filter"]');
             const classFilter = document.getElementById('timetable-class-filter');
+
+            if (this.currentRole === 'student') {
+                if (classFilterRow) classFilterRow.style.display = 'none';
+                if (classFilterLabel) classFilterLabel.style.display = 'none';
+                if (classFilter) classFilter.style.display = 'none';
+            } else {
+                if (classFilterRow) classFilterRow.style.display = '';
+                if (classFilterLabel) classFilterLabel.style.display = '';
+                if (classFilter) classFilter.style.display = '';
+            }
+
+            const classes = await this.apiCall('/classes');
             if (classFilter && Array.isArray(classes)) {
                 const currentVal = classFilter.value;
                 classFilter.innerHTML = '<option value="">All Classes</option>';
@@ -4129,6 +5111,26 @@ const app = {
     async loadTimetable() {
         const container = document.getElementById('timetable-container');
         if (!container) return;
+
+        const addSlotBtn = document.getElementById('add-timetable-slot-btn');
+        if (addSlotBtn) {
+            addSlotBtn.style.display = (this.currentRole === 'admin') ? 'inline-flex' : 'none';
+        }
+
+        // Update subtitle to be student-appropriate
+        const subtitleEl = document.querySelector('#timetable-view .view-header-subtitle');
+        if (subtitleEl) {
+            if (this.currentRole === 'student') {
+                subtitleEl.textContent = 'Your weekly class schedule and subject timetable';
+            } else if (this.currentRole === 'teacher') {
+                subtitleEl.textContent = 'Weekly class periods and teacher assignments';
+            } else if (this.currentRole === 'parent') {
+                subtitleEl.textContent = 'Weekly class schedule and timetable for your children\'s classes';
+            } else {
+                subtitleEl.textContent = 'Manage weekly class periods, teacher assignments, and classroom schedule';
+            }
+        }
+
         container.innerHTML = '<div style="text-align:center;padding:var(--space-6);"><i class="fa-solid fa-spinner fa-spin"></i> Loading timetable...</div>';
 
         try {
@@ -4150,11 +5152,12 @@ const app = {
             }
 
             if (data.length === 0) {
+                const emptyMsg = (this.currentRole === 'student') ? 'No classes scheduled for your class.' : (this.currentRole === 'parent' ? 'No classes scheduled for your children\'s classes.' : 'Add your first class schedule using the button above.');
                 container.innerHTML = `
                     <div class="empty-state">
                         <i class="fa-solid fa-calendar-plus"></i>
                         <h3>No timetable slots found</h3>
-                        <p>Add your first class schedule using the button above.</p>
+                        <p>${emptyMsg}</p>
                     </div>`;
                 return;
             }
@@ -4204,10 +5207,11 @@ const app = {
                                     <i class="fa-solid fa-clock" style="margin-right:4px;"></i>${this.escapeHtml(slot.start_time)} – ${this.escapeHtml(slot.end_time)}
                                 </div>
                             </div>
+                            ${this.currentRole === 'admin' ? `
                             <div style="display:flex;gap:4px;">
                                 <button class="btn-icon" onclick="app.showEditTimetableSlot('${slotId}')" title="Edit" style="font-size:var(--text-sm);color:var(--primary-color);"><i class="fa-solid fa-pen"></i></button>
                                 <button class="btn-icon" onclick="app.deleteTimetableSlot('${slotId}', '${this.escapeHtml(subjectName)} (${day})')" title="Delete" style="font-size:var(--text-sm);color:var(--danger);"><i class="fa-solid fa-trash"></i></button>
-                            </div>
+                            </div>` : ''}
                         </div>
                         <div style="font-size:var(--text-xs);color:var(--text-secondary);display:flex;flex-direction:column;gap:3px;">
                             <div><i class="fa-solid fa-school" style="width:16px;margin-right:4px;color:var(--primary-color);"></i>${this.escapeHtml(className)}</div>
@@ -4373,6 +5377,40 @@ const app = {
     async loadNotices() {
         const container = document.getElementById('notices-container');
         if (!container) return;
+
+        const addNoticeBtn = document.getElementById('add-notice-btn');
+        if (addNoticeBtn) {
+            addNoticeBtn.style.display = (this.currentRole === 'admin') ? 'inline-flex' : 'none';
+        }
+
+        // Update subtitle to be role-appropriate
+        const subtitleEl = document.querySelector('#notices-view .view-header-subtitle');
+        if (subtitleEl) {
+            if (this.currentRole === 'student') {
+                subtitleEl.textContent = 'School announcements, notices, and urgent bulletins for students';
+            } else if (this.currentRole === 'teacher') {
+                subtitleEl.textContent = 'School announcements and notices for staff and students';
+            } else if (this.currentRole === 'parent') {
+                subtitleEl.textContent = 'School announcements, notices, and updates for parents and guardians';
+            } else {
+                subtitleEl.textContent = 'School-wide notices, urgent bulletins, and role-targeted announcements';
+            }
+        }
+
+        // Hide status filter for non-admin roles (archived notices not relevant to students/teachers)
+        const statusFilterRow = document.getElementById('notices-status-filter-row');
+        const statusFilter = document.getElementById('notices-status-filter');
+        const statusLabel = document.querySelector('label[for="notices-status-filter"]');
+        if (this.currentRole !== 'admin') {
+            if (statusFilterRow) statusFilterRow.style.display = 'none';
+            if (statusFilter) { statusFilter.style.display = 'none'; statusFilter.value = 'active'; }
+            if (statusLabel) statusLabel.style.display = 'none';
+        } else {
+            if (statusFilterRow) statusFilterRow.style.display = '';
+            if (statusFilter) statusFilter.style.display = '';
+            if (statusLabel) statusLabel.style.display = '';
+        }
+
         container.innerHTML = '<div style="text-align:center;padding:var(--space-6);"><i class="fa-solid fa-spinner fa-spin"></i> Loading notices...</div>';
 
         try {
@@ -4425,11 +5463,12 @@ const app = {
                             </div>
                             <h4 style="font-size:var(--text-sm);font-weight:600;color:var(--text-primary);margin:0;line-height:1.4;">${this.escapeHtml(notice.title)}</h4>
                         </div>
+                        ${this.currentRole === 'admin' ? `
                         <div style="display:flex;gap:4px;margin-left:8px;">
                             <button class="btn-icon" onclick="app.showEditNotice('${id}')" title="Edit" style="font-size:var(--text-sm);color:var(--primary-color);"><i class="fa-solid fa-pen"></i></button>
                             ${!isArchived ? `<button class="btn-icon" onclick="app.archiveNotice('${id}', '${this.escapeHtml(notice.title)}')" title="Archive" style="font-size:var(--text-sm);color:var(--text-warning);"><i class="fa-solid fa-box-archive"></i></button>` : ''}
                             <button class="btn-icon" onclick="app.deleteNotice('${id}', '${this.escapeHtml(notice.title)}')" title="Delete" style="font-size:var(--text-sm);color:var(--danger);"><i class="fa-solid fa-trash"></i></button>
-                        </div>
+                        </div>` : ''}
                     </div>
                     <p style="font-size:var(--text-xs);color:var(--text-secondary);line-height:1.6;margin-bottom:var(--space-3);white-space:pre-wrap;word-break:break-word;">${this.escapeHtml(notice.content || '').substring(0, 300)}${(notice.content || '').length > 300 ? '...' : ''}</p>
                     <div style="font-size:var(--text-xxs);color:var(--text-muted);display:flex;gap:var(--space-3);flex-wrap:wrap;border-top:1px solid var(--border-primary);padding-top:var(--space-2);">
@@ -4652,6 +5691,693 @@ const app = {
             nextStatus === 'inactive' ? 'btn-danger' : 'btn-primary',
             `${actionWord.charAt(0).toUpperCase() + actionWord.slice(1)} Account`
         );
+    },
+
+    /* =========================================================
+       P4.5: ADMIN PARENT-CHILD LINKING
+       ========================================================= */
+    async populateParentChildSelector() {
+        const sel = document.getElementById('user-parent-student-select');
+        if (!sel) return;
+        try {
+            if (!this._students || this._students.length === 0) {
+                const res = await this.apiCall('/students');
+                if (Array.isArray(res)) this._students = res;
+            }
+            const opts = (this._students || []).map(s =>
+                `<option value="${s.id || s._id}">${this.escapeHtml(s.full_name || 'Student')} (${this.escapeHtml(s.id_number || '—')}) - ${this.escapeHtml(s.class_name || 'No Class')}</option>`
+            ).join('');
+            sel.innerHTML = '<option value="">Select student to link...</option>' + opts;
+        } catch (e) {
+            console.error('Error populating parent child selector', e);
+        }
+    },
+
+    async loadParentChildrenInModal(parentId) {
+        const listEl = document.getElementById('user-parent-children-list');
+        const linkRow = document.getElementById('user-parent-link-row');
+        if (!listEl) return;
+        if (linkRow) linkRow.style.display = 'flex';
+
+        listEl.innerHTML = '<div style="padding:6px; color:var(--text-secondary);"><i class="fa-solid fa-spinner fa-spin"></i> Loading linked children...</div>';
+
+        try {
+            const data = await this.apiCall(`/admin/parents/${parentId}/children`);
+            const children = (data && data.children) ? data.children : [];
+            if (children.length === 0) {
+                listEl.innerHTML = '<div style="padding:6px 0; color:var(--text-secondary); font-size:var(--text-xs);"><i class="fa-solid fa-info-circle"></i> No children currently linked to this parent.</div>';
+                return;
+            }
+
+            listEl.innerHTML = `
+                <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:8px;">
+                    ${children.map(c => `
+                        <div style="display:flex; align-items:center; justify-content:space-between; padding:6px 10px; background:var(--bg-elevated); border:1px solid var(--border-primary); border-radius:var(--radius-sm); font-size:var(--text-xs);">
+                            <div>
+                                <strong style="color:var(--text-primary);">${this.escapeHtml(c.full_name || 'Student')}</strong>
+                                <span class="text-muted" style="margin-left:6px;">(${this.escapeHtml(c.id_number || '—')})</span>
+                                <span class="badge" style="margin-left:6px; font-size:10px; padding:1px 6px;">${this.escapeHtml(c.relationship || 'Guardian')}</span>
+                                ${c.class_name ? `<span class="badge badge-info" style="margin-left:4px; font-size:10px; padding:1px 6px;">${this.escapeHtml(c.class_name)}</span>` : ''}
+                            </div>
+                            <button type="button" class="btn-icon" style="color:var(--danger); padding:2px 6px;" title="Unlink Child" onclick="app.unlinkChildFromParent('${parentId}', '${c.id}')">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </div>
+                    `).join('')}
+                </div>`;
+        } catch (err) {
+            listEl.innerHTML = '<div style="color:var(--danger); font-size:var(--text-xs);">Failed to load linked children.</div>';
+        }
+    },
+
+    async linkChildToParent() {
+        const parentId = document.getElementById('user-id')?.value;
+        const studentSelect = document.getElementById('user-parent-student-select');
+        const relInput = document.getElementById('user-parent-relationship');
+        const linkBtn = document.getElementById('user-parent-link-btn');
+
+        if (!parentId) {
+            this.showNotification('Save user account first before linking children.', true);
+            return;
+        }
+        const studentId = studentSelect ? studentSelect.value : '';
+        if (!studentId) {
+            this.showNotification('Please select a student to link.', true);
+            return;
+        }
+        const relationship = (relInput ? relInput.value.trim() : '') || 'Guardian';
+
+        const origText = linkBtn ? linkBtn.innerHTML : '';
+        if (linkBtn) {
+            linkBtn.disabled = true;
+            linkBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Linking...';
+        }
+
+        try {
+            const res = await fetch(`${API_URL}/admin/parents/${parentId}/link-child`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${this.token}`
+                },
+                body: JSON.stringify({ student_id: studentId, relationship })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok) {
+                this.showNotification('Child linked to parent successfully');
+                if (studentSelect) studentSelect.value = '';
+                if (relInput) relInput.value = '';
+                await this.loadParentChildrenInModal(parentId);
+                this.loadUsers();
+            } else {
+                this.showNotification(data.message || 'Failed to link child', true);
+            }
+        } catch (e) {
+            this.showNotification('Network error while linking child', true);
+        } finally {
+            if (linkBtn) {
+                linkBtn.disabled = false;
+                linkBtn.innerHTML = origText;
+            }
+        }
+    },
+
+    async unlinkChildFromParent(parentId, studentId) {
+        if (!confirm('Are you sure you want to unlink this child from this parent account?')) return;
+        try {
+            const res = await fetch(`${API_URL}/admin/parents/${parentId}/children/${studentId}`, {
+                method: 'DELETE',
+                headers: { 'Authorization': `Bearer ${this.token}` }
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok) {
+                this.showNotification('Child unlinked successfully');
+                await this.loadParentChildrenInModal(parentId);
+                this.loadUsers();
+            } else {
+                this.showNotification(data.message || 'Failed to unlink child', true);
+            }
+        } catch (e) {
+            this.showNotification('Network error while unlinking child', true);
+        }
+    },
+
+    /* =========================================================
+       P4.5: PARENT PORTAL
+       ========================================================= */
+    _parentLinkedChildren: [],
+    _parentSelectedChildId: null,
+
+    async loadParentDashboard(selectedChildId = null) {
+        const unlinkedAlert = document.getElementById('parent-unlinked-alert');
+        const switcherRow = document.getElementById('parent-dash-switcher-row');
+        const childSelect = document.getElementById('parent-dash-child-select');
+
+        try {
+            const query = selectedChildId ? `?student_id=${encodeURIComponent(selectedChildId)}` : '';
+            const data = await this.apiCall(`/parent/dashboard${query}`);
+            if (!data) return;
+
+            // Cache linked children
+            this._parentLinkedChildren = data.linked_children || [];
+
+            // If not linked or 0 children
+            if (!data.linked || !data.linked_children || data.linked_children.length === 0) {
+                if (unlinkedAlert) unlinkedAlert.classList.remove('hidden');
+                if (switcherRow) switcherRow.style.display = 'none';
+
+                const nameEl = document.getElementById('parent-dash-name');
+                const childrenCountEl = document.getElementById('parent-dash-children-count');
+                const emailEl = document.getElementById('parent-dash-email-badge');
+                if (nameEl && data.parent_profile) nameEl.textContent = data.parent_profile.username || 'Parent';
+                if (childrenCountEl) childrenCountEl.textContent = 'Linked Children: 0';
+                if (emailEl && data.parent_profile) emailEl.textContent = data.parent_profile.email || '—';
+
+                // Render notices if present
+                this.renderParentDashboardNotices(data.notices || []);
+                return;
+            }
+
+            // Linked successfully
+            if (unlinkedAlert) unlinkedAlert.classList.add('hidden');
+            if (switcherRow) switcherRow.style.display = 'flex';
+
+            const activeChild = data.selected_child || data.linked_children[0];
+            this._parentSelectedChildId = activeChild ? activeChild.id : null;
+
+            // Update parent profile banner
+            const nameEl = document.getElementById('parent-dash-name');
+            const childrenCountEl = document.getElementById('parent-dash-children-count');
+            const emailEl = document.getElementById('parent-dash-email-badge');
+            if (nameEl && data.parent_profile) nameEl.textContent = data.parent_profile.username || 'Parent';
+            if (childrenCountEl) childrenCountEl.textContent = `Linked Children: ${data.linked_children.length}`;
+            if (emailEl && data.parent_profile) emailEl.textContent = data.parent_profile.email || '—';
+
+            // Populate child switcher dropdown
+            if (childSelect) {
+                childSelect.innerHTML = data.linked_children.map(c => `
+                    <option value="${c.id}" ${c.id === this._parentSelectedChildId ? 'selected' : ''}>
+                        ${this.escapeHtml(c.full_name)} (${this.escapeHtml(c.class_name || 'No Class')}) - ${this.escapeHtml(c.relationship || 'Child')}
+                    </option>
+                `).join('');
+            }
+
+            // KPI: Attendance
+            const att = data.attendance_summary || { attendance_rate: 0, present: 0, absent: 0, late: 0, total_days: 0 };
+            const rateEl = document.getElementById('parent-stat-att-rate');
+            const rateBadge = document.getElementById('parent-stat-att-badge');
+            const presentEl = document.getElementById('parent-stat-present');
+            const presentLabel = document.getElementById('parent-stat-present-label');
+            const absentEl = document.getElementById('parent-stat-absent');
+            const absentLabel = document.getElementById('parent-stat-absent-label');
+
+            if (rateEl) rateEl.textContent = `${att.attendance_rate}%`;
+            if (rateBadge) {
+                if (att.attendance_rate >= 75) {
+                    rateBadge.className = 'stat-change';
+                    rateBadge.innerHTML = '<i class="fa-solid fa-check"></i> Good Standing';
+                } else {
+                    rateBadge.className = 'stat-change negative';
+                    rateBadge.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Below 75% Policy';
+                }
+            }
+            if (presentEl) presentEl.textContent = att.present;
+            if (presentLabel) presentLabel.textContent = `Late: ${att.late} | Excused: ${att.excused || 0}`;
+            if (absentEl) absentEl.textContent = att.absent;
+            if (absentLabel) absentLabel.textContent = `Total Recorded: ${att.total_days} Days`;
+
+            // KPI: Recent Grade
+            const gradeEl = document.getElementById('parent-stat-grade');
+            const gradeLabel = document.getElementById('parent-stat-grade-label');
+            if (data.recent_marks && data.recent_marks.length > 0) {
+                const latest = data.recent_marks[0];
+                if (gradeEl) gradeEl.textContent = `${latest.percentage}% (${latest.grade})`;
+                if (gradeLabel) gradeLabel.textContent = `${latest.subject_name} • ${latest.exam_name}`;
+            } else {
+                if (gradeEl) gradeEl.textContent = '—';
+                if (gradeLabel) gradeLabel.textContent = 'No exams recorded';
+            }
+
+            // Render Today's Timetable
+            this.renderParentDashboardTimetable(data.today_timetable || [], activeChild);
+
+            // Render Recent Marks
+            this.renderParentDashboardMarks(data.recent_marks || []);
+
+            // Render Notices
+            this.renderParentDashboardNotices(data.notices || []);
+        } catch (err) {
+            console.error('Error loading parent dashboard', err);
+            this.showNotification('Failed to load parent dashboard', true);
+        }
+    },
+
+    onParentDashboardChildChange() {
+        const select = document.getElementById('parent-dash-child-select');
+        const childId = select ? select.value : null;
+        if (childId) {
+            this.loadParentDashboard(childId);
+        }
+    },
+
+    renderParentDashboardTimetable(slots, activeChild) {
+        const listEl = document.getElementById('parent-dash-timetable-list');
+        if (!listEl) return;
+        if (!slots || slots.length === 0) {
+            listEl.innerHTML = `
+                <div class="empty-state" style="padding: 24px; text-align: center; color: var(--text-secondary);">
+                    <i class="fa-solid fa-calendar-xmark" style="font-size: 24px; margin-bottom: 8px; opacity: 0.5;"></i>
+                    <p style="margin: 0; font-size: var(--text-sm);">No classes scheduled for today (${activeChild ? this.escapeHtml(activeChild.class_name || 'Class') : ''}).</p>
+                </div>`;
+            return;
+        }
+
+        listEl.innerHTML = `
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+                ${slots.map(s => `
+                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--bg-elevated); border: 1px solid var(--border-primary); border-radius: var(--radius-sm);">
+                        <div>
+                            <strong style="color: var(--text-primary); font-size: var(--text-sm);">${this.escapeHtml(s.subject_name || 'Subject')}</strong>
+                            <div style="font-size: var(--text-xs); color: var(--text-secondary); margin-top: 2px;">
+                                <i class="fa-solid fa-user-tie" style="margin-right: 4px;"></i>${this.escapeHtml(s.teacher_name || 'Teacher')}
+                                ${s.room ? `<span style="margin-left: 8px;"><i class="fa-solid fa-location-dot" style="margin-right: 4px;"></i>${this.escapeHtml(s.room)}</span>` : ''}
+                            </div>
+                        </div>
+                        <span class="badge" style="background: rgba(99, 102, 241, 0.15); color: #6366f1; border: 1px solid rgba(99, 102, 241, 0.3); font-size: var(--text-xs); font-weight: 600;">
+                            <i class="fa-regular fa-clock" style="margin-right: 4px;"></i>${this.escapeHtml(s.start_time)} – ${this.escapeHtml(s.end_time)}
+                        </span>
+                    </div>
+                `).join('')}
+            </div>`;
+    },
+
+    renderParentDashboardMarks(marks) {
+        const listEl = document.getElementById('parent-dash-marks-list');
+        if (!listEl) return;
+        if (!marks || marks.length === 0) {
+            listEl.innerHTML = `
+                <div class="empty-state" style="padding: 24px; text-align: center; color: var(--text-secondary);">
+                    <i class="fa-solid fa-square-poll-vertical" style="font-size: 24px; margin-bottom: 8px; opacity: 0.5;"></i>
+                    <p style="margin: 0; font-size: var(--text-sm);">No exam marks recorded yet.</p>
+                </div>`;
+            return;
+        }
+
+        listEl.innerHTML = `
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+                ${marks.map(m => {
+                    const badgeClass = m.is_pass ? 'badge-success' : 'badge-danger';
+                    return `
+                        <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--bg-elevated); border: 1px solid var(--border-primary); border-radius: var(--radius-sm);">
+                            <div>
+                                <strong style="color: var(--text-primary); font-size: var(--text-sm);">${this.escapeHtml(m.subject_name)}</strong>
+                                <div style="font-size: var(--text-xs); color: var(--text-secondary); margin-top: 2px;">
+                                    ${this.escapeHtml(m.exam_name)} • ${m.marks_obtained} / ${m.total_marks} marks
+                                </div>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <strong style="font-size: var(--text-sm); color: var(--text-primary);">${m.percentage}%</strong>
+                                <span class="badge ${badgeClass}" style="font-size: var(--text-xs); padding: 2px 8px;">Grade ${this.escapeHtml(m.grade)}</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>`;
+    },
+
+    renderParentDashboardNotices(notices) {
+        const listEl = document.getElementById('parent-notices-list');
+        if (!listEl) return;
+        if (!notices || notices.length === 0) {
+            listEl.innerHTML = '<div style="padding: 16px; text-align: center; color: var(--text-secondary); font-size: var(--text-sm);">No active announcements at this time.</div>';
+            return;
+        }
+
+        listEl.innerHTML = notices.map(n => `
+            <div style="padding: 12px 14px; margin-bottom: 8px; background: var(--bg-elevated); border: 1px solid var(--border-primary); border-radius: var(--radius-sm); border-left: 3px solid ${n.priority === 'urgent' ? '#ef4444' : '#f59e0b'};">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                    <strong style="font-size: var(--text-sm); color: var(--text-primary);">${this.escapeHtml(n.title)}</strong>
+                    ${n.priority === 'urgent' ? '<span class="badge badge-danger" style="font-size: 10px; padding: 1px 6px;">Urgent</span>' : ''}
+                </div>
+                <p style="font-size: var(--text-xs); color: var(--text-secondary); margin: 0; line-height: 1.5; white-space: pre-wrap;">${this.escapeHtml(n.content || '')}</p>
+                <div style="font-size: var(--text-xxs); color: var(--text-muted); margin-top: 6px;">
+                    <span>By ${this.escapeHtml(n.author_name || 'Administration')}</span> • <span>${n.created_at ? new Date(n.created_at).toLocaleDateString() : ''}</span>
+                </div>
+            </div>
+        `).join('');
+    },
+
+    async loadParentChildren() {
+        const container = document.getElementById('parent-children-container');
+        if (!container) return;
+        container.innerHTML = '<div style="text-align:center;padding:40px;"><i class="fa-solid fa-spinner fa-spin" style="font-size:24px;color:var(--primary-color);"></i><p style="margin-top:8px;color:var(--text-secondary);">Loading your linked children...</p></div>';
+
+        try {
+            const data = await this.apiCall('/parent/children');
+            const children = (data && data.children) ? data.children : [];
+            this._parentLinkedChildren = children;
+
+            if (children.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state" style="padding: 48px; text-align: center;">
+                        <i class="fa-solid fa-children" style="font-size: 48px; color: #f59e0b; margin-bottom: 16px; opacity: 0.6;"></i>
+                        <h3 style="margin-bottom: 8px;">No Children Linked</h3>
+                        <p style="color: var(--text-secondary); max-width: 460px; margin: 0 auto;">No enrolled students are currently linked to your parent portal account. Please contact the school administration office to link your children.</p>
+                    </div>`;
+                return;
+            }
+
+            container.innerHTML = `
+                <div class="stats-grid" style="grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--space-4);">
+                    ${children.map(c => `
+                        <div class="section-card" style="padding: var(--space-5); display: flex; flex-direction: column; justify-content: space-between;">
+                            <div>
+                                <div style="display: flex; align-items: center; gap: 14px; margin-bottom: 14px;">
+                                    <div style="width: 50px; height: 50px; border-radius: 50%; background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700;">
+                                        ${this.escapeHtml((c.full_name || 'S').charAt(0).toUpperCase())}
+                                    </div>
+                                    <div style="flex: 1;">
+                                        <h3 style="font-size: var(--text-base); font-weight: 700; margin: 0 0 4px 0; color: var(--text-primary);">${this.escapeHtml(c.full_name || 'Student')}</h3>
+                                        <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+                                            <span class="badge" style="background: var(--bg-elevated); border: 1px solid var(--border-primary); font-size: 11px; padding: 2px 6px;">ID: ${this.escapeHtml(c.id_number || '—')}</span>
+                                            <span class="badge badge-primary" style="font-size: 11px; padding: 2px 6px;">${this.escapeHtml(c.class_name || 'No Class')}</span>
+                                            <span class="badge" style="background: rgba(245, 158, 11, 0.15); color: #d97706; border: 1px solid rgba(245, 158, 11, 0.3); font-size: 11px; padding: 2px 6px;">${this.escapeHtml(c.relationship || 'Guardian')}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div style="font-size: var(--text-xs); color: var(--text-secondary); display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--bg-elevated); border-radius: var(--radius-sm); margin-bottom: 16px;">
+                                    <div><strong style="color: var(--text-primary);">Gender:</strong> ${this.escapeHtml(c.gender || '—')}</div>
+                                    <div><strong style="color: var(--text-primary);">Contact:</strong> ${this.escapeHtml(c.contact || '—')}</div>
+                                    <div><strong style="color: var(--text-primary);">Enrolled Class:</strong> ${this.escapeHtml(c.class_name || 'Unassigned')}</div>
+                                </div>
+                            </div>
+                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                <button class="btn-primary btn-sm" onclick="app.viewChildAttendance('${c.id}')" style="flex: 1; min-width: 100px; justify-content: center;">
+                                    <i class="fa-solid fa-clipboard-user"></i> Attendance
+                                </button>
+                                <button class="btn-secondary btn-sm" onclick="app.viewChildResults('${c.id}')" style="flex: 1; min-width: 100px; justify-content: center;">
+                                    <i class="fa-solid fa-square-poll-vertical"></i> Results
+                                </button>
+                                <button class="btn-secondary btn-sm" onclick="app.navigateTo('timetable-view')" title="View Timetable" style="padding: 6px 10px;">
+                                    <i class="fa-solid fa-calendar-week"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>`;
+        } catch (err) {
+            container.innerHTML = '<div class="alert-box alert-danger" style="margin:20px;">Failed to load children.</div>';
+        }
+    },
+
+    viewChildAttendance(childId) {
+        this.navigateTo('parent-attendance-view');
+        this.loadParentAttendance(childId);
+    },
+
+    viewChildResults(childId) {
+        this.navigateTo('parent-results-view');
+        this.loadParentResults(childId);
+    },
+
+    async loadParentAttendance(targetStudentId = null) {
+        const select = document.getElementById('parent-att-child-select');
+        const badgeEl = document.getElementById('parent-att-child-badge');
+        const tbody = document.getElementById('parent-attendance-tbody');
+
+        try {
+            // Ensure children list is cached
+            if (!this._parentLinkedChildren || this._parentLinkedChildren.length === 0) {
+                const res = await this.apiCall('/parent/children');
+                this._parentLinkedChildren = (res && res.children) ? res.children : [];
+            }
+
+            const children = this._parentLinkedChildren;
+            if (children.length === 0) {
+                if (select) select.innerHTML = '<option value="">No linked children</option>';
+                if (tbody) tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:24px;color:var(--text-secondary);">No linked children found.</td></tr>';
+                return;
+            }
+
+            // Determine active child
+            let activeChildId = targetStudentId || (select ? select.value : null);
+            if (!activeChildId || !children.some(c => c.id === activeChildId)) {
+                activeChildId = children[0].id;
+            }
+
+            // Populate selector
+            if (select) {
+                select.innerHTML = children.map(c => `
+                    <option value="${c.id}" ${c.id === activeChildId ? 'selected' : ''}>
+                        ${this.escapeHtml(c.full_name)} (${this.escapeHtml(c.class_name || 'No Class')})
+                    </option>
+                `).join('');
+            }
+
+            const activeChild = children.find(c => c.id === activeChildId);
+            if (badgeEl && activeChild) {
+                badgeEl.innerHTML = `<span class="badge badge-primary">Class: ${this.escapeHtml(activeChild.class_name || '—')}</span> <span class="badge" style="background:var(--bg-elevated);border:1px solid var(--border-primary);">ID: ${this.escapeHtml(activeChild.id_number || '—')}</span>`;
+            }
+
+            if (tbody) {
+                tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:24px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading attendance records...</td></tr>';
+            }
+
+            // Fetch attendance records
+            const attData = await this.apiCall(`/attendance/student/${activeChildId}`);
+            const records = Array.isArray(attData) ? attData : (attData && Array.isArray(attData.records) ? attData.records : []);
+            const summary = (attData && attData.summary) ? attData.summary : null;
+
+            if (!attData || (!Array.isArray(attData) && !attData.records)) {
+                if (tbody) tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:24px;color:var(--danger);">Failed to load attendance.</td></tr>';
+                return;
+            }
+
+            // Calculate metrics (use backend summary if available)
+            const total = summary ? summary.total_days : records.length;
+            const present = summary ? summary.present : records.filter(r => r.status === 'Present').length;
+            const late = summary ? summary.late : records.filter(r => r.status === 'Late').length;
+            const absent = summary ? summary.absent : records.filter(r => r.status === 'Absent').length;
+            const excused = summary ? summary.excused : records.filter(r => r.status === 'Excused').length;
+            const rate = summary ? summary.attendance_rate : (total > 0 ? Number((((present + late) / total) * 100).toFixed(2)) : 0);
+
+            const rateEl = document.getElementById('parent-att-page-rate');
+            const rateBadge = document.getElementById('parent-att-page-badge');
+            const presentEl = document.getElementById('parent-att-page-present');
+            const presentPct = document.getElementById('parent-att-page-present-pct');
+            const lateEl = document.getElementById('parent-att-page-late-excused');
+            const lateDetail = document.getElementById('parent-att-page-late-detail');
+            const absentEl = document.getElementById('parent-att-page-absent');
+            const totalEl = document.getElementById('parent-att-page-total');
+            const policyStatus = document.getElementById('parent-att-policy-status');
+
+            if (rateEl) rateEl.textContent = `${rate}%`;
+            if (rateBadge) {
+                if (rate >= 75) {
+                    rateBadge.className = 'stat-change';
+                    rateBadge.innerHTML = '<i class="fa-solid fa-check"></i> Good Standing';
+                } else {
+                    rateBadge.className = 'stat-change negative';
+                    rateBadge.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Low Attendance';
+                }
+            }
+            if (presentEl) presentEl.textContent = present;
+            if (presentPct) presentPct.textContent = total > 0 ? `${((present / total) * 100).toFixed(1)}% of total` : '0%';
+            if (lateEl) lateEl.textContent = late + excused;
+            if (lateDetail) lateDetail.textContent = `Late: ${late} | Excused: ${excused}`;
+            if (absentEl) absentEl.textContent = absent;
+            if (totalEl) totalEl.textContent = `Total: ${total} Days`;
+
+            if (policyStatus) {
+                if (rate >= 75) {
+                    policyStatus.className = 'badge badge-success';
+                    policyStatus.style.background = 'var(--success-bg)';
+                    policyStatus.style.color = 'var(--success)';
+                    policyStatus.textContent = 'Compliant';
+                } else {
+                    policyStatus.className = 'badge badge-danger';
+                    policyStatus.style.background = 'rgba(239, 68, 68, 0.15)';
+                    policyStatus.style.color = '#ef4444';
+                    policyStatus.textContent = 'Action Required (< 75%)';
+                }
+            }
+
+            // Render table rows
+            if (tbody) {
+                if (records.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:24px;color:var(--text-secondary);">No attendance records found for this student.</td></tr>';
+                    return;
+                }
+
+                const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+                tbody.innerHTML = records.map(r => {
+                    const d = new Date(r.date);
+                    const dateStr = !isNaN(d.getTime()) ? d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : (r.date || '—');
+                    const dayName = !isNaN(d.getTime()) ? daysOfWeek[d.getDay()] : '—';
+                    let statusBadge = '<span class="badge badge-success">Present</span>';
+                    if (r.status === 'Absent') statusBadge = '<span class="badge badge-danger">Absent</span>';
+                    else if (r.status === 'Late') statusBadge = '<span class="badge badge-warning" style="background:rgba(245,158,11,0.15);color:#d97706;">Late</span>';
+                    else if (r.status === 'Excused') statusBadge = '<span class="badge badge-info">Excused</span>';
+
+                    return `
+                        <tr>
+                            <td><strong>${this.escapeHtml(dateStr)}</strong></td>
+                            <td>${this.escapeHtml(dayName)}</td>
+                            <td>${statusBadge}</td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+        } catch (err) {
+            console.error('Error loading parent attendance', err);
+            this.showNotification('Failed to load child attendance', true);
+        }
+    },
+
+    onParentAttendanceChildChange() {
+        const select = document.getElementById('parent-att-child-select');
+        const childId = select ? select.value : null;
+        if (childId) {
+            this.loadParentAttendance(childId);
+        }
+    },
+
+    async loadParentResults(targetStudentId = null) {
+        const select = document.getElementById('parent-res-child-select');
+        const badgeEl = document.getElementById('parent-res-child-badge');
+        const tbody = document.getElementById('parent-results-tbody');
+
+        try {
+            // Ensure children list is cached
+            if (!this._parentLinkedChildren || this._parentLinkedChildren.length === 0) {
+                const res = await this.apiCall('/parent/children');
+                this._parentLinkedChildren = (res && res.children) ? res.children : [];
+            }
+
+            const children = this._parentLinkedChildren;
+            if (children.length === 0) {
+                if (select) select.innerHTML = '<option value="">No linked children</option>';
+                if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-secondary);">No linked children found.</td></tr>';
+                return;
+            }
+
+            // Determine active child
+            let activeChildId = targetStudentId || (select ? select.value : null);
+            if (!activeChildId || !children.some(c => c.id === activeChildId)) {
+                activeChildId = children[0].id;
+            }
+
+            // Populate selector
+            if (select) {
+                select.innerHTML = children.map(c => `
+                    <option value="${c.id}" ${c.id === activeChildId ? 'selected' : ''}>
+                        ${this.escapeHtml(c.full_name)} (${this.escapeHtml(c.class_name || 'No Class')})
+                    </option>
+                `).join('');
+            }
+
+            const activeChild = children.find(c => c.id === activeChildId);
+            if (badgeEl && activeChild) {
+                badgeEl.innerHTML = `<span class="badge badge-primary">Class: ${this.escapeHtml(activeChild.class_name || '—')}</span> <span class="badge" style="background:var(--bg-elevated);border:1px solid var(--border-primary);">ID: ${this.escapeHtml(activeChild.id_number || '—')}</span>`;
+            }
+
+            if (tbody) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:24px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading academic results...</td></tr>';
+            }
+
+            // Fetch results for this student
+            const marks = await this.apiCall(`/results?student_id=${activeChildId}`);
+            if (!Array.isArray(marks)) {
+                if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--danger);">Failed to load results.</td></tr>';
+                return;
+            }
+
+            // Compute metrics
+            const totalExams = marks.length;
+            const passed = marks.filter(m => m.is_pass).length;
+            const failed = totalExams - passed;
+            let avgPct = 0;
+            let topScore = 0;
+            let topSubject = '—';
+
+            if (totalExams > 0) {
+                const sumPct = marks.reduce((acc, m) => acc + (Number(m.percentage) || 0), 0);
+                avgPct = Number((sumPct / totalExams).toFixed(2));
+                marks.forEach(m => {
+                    const p = Number(m.percentage) || 0;
+                    if (p > topScore) {
+                        topScore = p;
+                        topSubject = (m.exam_id && m.exam_id.subject_id ? m.exam_id.subject_id.name : '') || (m.subject_name || '—');
+                    }
+                });
+            }
+
+            const totalEl = document.getElementById('parent-res-total-exams');
+            const avgEl = document.getElementById('parent-res-avg-score');
+            const avgBadge = document.getElementById('parent-res-avg-badge');
+            const passedEl = document.getElementById('parent-res-passed');
+            const passedLabel = document.getElementById('parent-res-passed-label');
+            const topScoreEl = document.getElementById('parent-res-top-score');
+            const topSubjectEl = document.getElementById('parent-res-top-subject');
+
+            if (totalEl) totalEl.textContent = totalExams;
+            if (avgEl) avgEl.textContent = `${avgPct}%`;
+            if (avgBadge) {
+                if (avgPct >= 50) {
+                    avgBadge.className = 'stat-change';
+                    avgBadge.innerHTML = '<i class="fa-solid fa-check"></i> Passing Average';
+                } else {
+                    avgBadge.className = 'stat-change negative';
+                    avgBadge.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Below Passing';
+                }
+            }
+            if (passedEl) passedEl.textContent = passed;
+            if (passedLabel) passedLabel.textContent = `${failed} Failed Assessment${failed === 1 ? '' : 's'}`;
+            if (topScoreEl) topScoreEl.textContent = totalExams > 0 ? `${topScore}%` : '—';
+            if (topSubjectEl) topSubjectEl.textContent = topSubject;
+
+            // Render table
+            if (tbody) {
+                if (marks.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-secondary);">No examination results recorded for this student.</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = marks.map(m => {
+                    const examName = m.exam_id?.name || m.exam_name || 'Exam';
+                    const subjectName = m.exam_id?.subject_id?.name || m.subject_name || 'Subject';
+                    const subjectCode = m.exam_id?.subject_id?.code || m.subject_code || '';
+                    const totalMarks = m.exam_id?.total_marks || m.total_marks || 100;
+                    const obtained = m.marks_obtained;
+                    const pct = m.percentage;
+                    const grade = m.grade || '—';
+                    const isPass = m.is_pass;
+                    const badgeClass = isPass ? 'badge-success' : 'badge-danger';
+
+                    return `
+                        <tr>
+                            <td><strong>${this.escapeHtml(examName)}</strong></td>
+                            <td>${this.escapeHtml(subjectName)} ${subjectCode ? `<small class="text-muted">(${this.escapeHtml(subjectCode)})</small>` : ''}</td>
+                            <td>${obtained} / ${totalMarks}</td>
+                            <td><strong>${pct}%</strong></td>
+                            <td><span class="badge ${badgeClass}">${this.escapeHtml(grade)}</span></td>
+                            <td><span class="badge ${badgeClass}">${isPass ? 'Passed' : 'Failed'}</span></td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+        } catch (err) {
+            console.error('Error loading parent results', err);
+            this.showNotification('Failed to load child results', true);
+        }
+    },
+
+    onParentResultsChildChange() {
+        const select = document.getElementById('parent-res-child-select');
+        const childId = select ? select.value : null;
+        if (childId) {
+            this.loadParentResults(childId);
+        }
     }
 };
 

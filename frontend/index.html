@@ -89,21 +89,27 @@
                 <!-- Main -->
                 <div class="nav-group">
                     <div class="nav-group-label">Main</div>
-                    <a href="#" class="nav-item active" data-target="dashboard-view" role="menuitem">
+                    <a href="#" class="nav-item active" data-target="dashboard-view" data-roles="admin,teacher,student,parent" role="menuitem">
                         <i class="fa-solid fa-grid-2"></i> <span>Dashboard</span>
+                    </a>
+                    <a href="#" class="nav-item" data-target="student-profile-view" data-roles="student" role="menuitem">
+                        <i class="fa-solid fa-id-card"></i> <span>My Profile</span>
+                    </a>
+                    <a href="#" class="nav-item" data-target="teacher-profile-view" data-roles="teacher" role="menuitem">
+                        <i class="fa-solid fa-id-card"></i> <span>My Profile</span>
                     </a>
                 </div>
 
                 <!-- Management -->
                 <div class="nav-group">
                     <div class="nav-group-label">Management</div>
-                    <a href="#" class="nav-item" data-target="students-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="students-view" data-roles="admin,teacher" role="menuitem">
                         <i class="fa-solid fa-user-graduate"></i> <span>Students</span>
                     </a>
-                    <a href="#" class="nav-item" data-target="teachers-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="teachers-view" data-roles="admin" role="menuitem">
                         <i class="fa-solid fa-chalkboard-user"></i> <span>Teachers</span>
                     </a>
-                    <a href="#" class="nav-item" data-target="classes-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="classes-view" data-roles="admin,teacher" role="menuitem">
                         <i class="fa-solid fa-school"></i> <span>Classes</span>
                     </a>
                 </div>
@@ -111,28 +117,28 @@
                 <!-- Academic -->
                 <div class="nav-group">
                     <div class="nav-group-label">Academic</div>
-                    <a href="#" class="nav-item" data-target="academic-years-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="academic-years-view" data-roles="admin" role="menuitem">
                         <i class="fa-solid fa-calendar-days"></i> <span>Academic Years</span>
                     </a>
-                    <a href="#" class="nav-item" data-target="terms-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="terms-view" data-roles="admin" role="menuitem">
                         <i class="fa-solid fa-layer-group"></i> <span>Terms</span>
                     </a>
-                    <a href="#" class="nav-item" data-target="subjects-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="subjects-view" data-roles="admin,teacher" role="menuitem">
                         <i class="fa-solid fa-book"></i> <span>Subjects</span>
                     </a>
-                    <a href="#" class="nav-item" data-target="class-subjects-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="class-subjects-view" data-roles="admin,teacher" role="menuitem">
                         <i class="fa-solid fa-link"></i> <span>Class Subjects</span>
                     </a>
-                    <a href="#" class="nav-item" data-target="exams-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="exams-view" data-roles="admin,teacher" role="menuitem">
                         <i class="fa-solid fa-file-pen"></i> <span>Exams</span>
                     </a>
-                    <a href="#" class="nav-item" data-target="marks-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="marks-view" data-roles="admin,teacher" role="menuitem">
                         <i class="fa-solid fa-marker"></i> <span>Marks</span>
                     </a>
-                    <a href="#" class="nav-item" data-target="results-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="results-view" data-roles="admin,teacher,student" role="menuitem">
                         <i class="fa-solid fa-square-poll-vertical"></i> <span>Results</span>
                     </a>
-                    <a href="#" class="nav-item" data-target="reports-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="reports-view" data-roles="admin,teacher,student" role="menuitem">
                         <i class="fa-solid fa-chart-line"></i> <span>Reports</span>
                     </a>
                 </div>
@@ -140,24 +146,41 @@
                 <!-- Operations -->
                 <div class="nav-group">
                     <div class="nav-group-label">Operations</div>
-                    <a href="#" class="nav-item" data-target="attendance-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="attendance-view" data-roles="admin,teacher" role="menuitem">
                         <i class="fa-solid fa-clipboard-check"></i> <span>Attendance</span>
                     </a>
-                    <a href="#" class="nav-item" data-target="timetable-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="student-attendance-view" data-roles="student" role="menuitem">
+                        <i class="fa-solid fa-clipboard-user"></i> <span>My Attendance</span>
+                    </a>
+                    <a href="#" class="nav-item" data-target="timetable-view" data-roles="admin,teacher,student,parent" role="menuitem">
                         <i class="fa-solid fa-calendar-week"></i> <span>Timetable</span>
                     </a>
-                    <a href="#" class="nav-item" data-target="notices-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="notices-view" data-roles="admin,teacher,student,parent" role="menuitem">
                         <i class="fa-solid fa-bullhorn"></i> <span>Notice Board</span>
+                    </a>
+                </div>
+
+                <!-- Parent Portal -->
+                <div class="nav-group">
+                    <div class="nav-group-label">Parent Portal</div>
+                    <a href="#" class="nav-item" data-target="parent-children-view" data-roles="parent" role="menuitem">
+                        <i class="fa-solid fa-children"></i> <span>My Children</span>
+                    </a>
+                    <a href="#" class="nav-item" data-target="parent-attendance-view" data-roles="parent" role="menuitem">
+                        <i class="fa-solid fa-clipboard-user"></i> <span>Attendance</span>
+                    </a>
+                    <a href="#" class="nav-item" data-target="parent-results-view" data-roles="parent" role="menuitem">
+                        <i class="fa-solid fa-square-poll-vertical"></i> <span>Results</span>
                     </a>
                 </div>
 
                 <!-- System -->
                 <div class="nav-group">
                     <div class="nav-group-label">System</div>
-                    <a href="#" class="nav-item" data-target="users-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="users-view" data-roles="admin" role="menuitem">
                         <i class="fa-solid fa-users-gear"></i> <span>Users</span>
                     </a>
-                    <a href="#" class="nav-item" data-target="settings-view" role="menuitem">
+                    <a href="#" class="nav-item" data-target="settings-view" data-roles="admin" role="menuitem">
                         <i class="fa-solid fa-gear"></i> <span>Settings</span>
                     </a>
                 </div>
@@ -196,15 +219,39 @@
                     <button class="theme-toggle" id="theme-toggle-btn" title="Toggle theme" aria-label="Toggle light/dark mode">
                         <i class="fa-solid fa-moon"></i>
                     </button>
-                    <div class="notification-bell" id="notification-bell-btn" title="Notifications">
-                        <i class="fa-regular fa-bell"></i>
-                        <span class="bell-badge" id="bell-badge"></span>
+                    <div class="notification-wrapper" style="position: relative;">
+                        <button class="notification-bell" id="notification-bell-btn" title="Notifications" aria-label="Notifications" type="button">
+                            <i class="fa-regular fa-bell"></i>
+                            <span class="bell-badge hidden" id="bell-badge">0</span>
+                        </button>
+                        <!-- In-App Notification Dropdown (P4.4) -->
+                        <div id="notification-dropdown" class="notification-dropdown hidden" role="dialog" aria-label="Notifications Panel">
+                            <div class="notification-dropdown-header">
+                                <div class="notif-header-title">
+                                    <i class="fa-solid fa-bell"></i>
+                                    <span>Notifications</span>
+                                    <span class="notif-badge-pill" id="notif-unread-pill">0 new</span>
+                                </div>
+                                <button class="notif-mark-all-btn" id="notif-mark-all-btn" title="Mark all as read" type="button">
+                                    <i class="fa-solid fa-check-double"></i> Mark all read
+                                </button>
+                            </div>
+                            <div class="notification-list" id="notification-list">
+                                <div class="notif-empty-state">
+                                    <i class="fa-regular fa-bell-slash"></i>
+                                    <p>No notifications yet</p>
+                                </div>
+                            </div>
+                            <div class="notification-dropdown-footer">
+                                <span id="notif-footer-summary">Recent in-app updates</span>
+                            </div>
+                        </div>
                     </div>
                     <div class="header-user">
-                        <div class="user-avatar">A</div>
+                        <div class="user-avatar" id="header-user-avatar">A</div>
                         <div class="user-info">
-                            <span class="user-name">Admin</span>
-                            <span class="user-role">Administrator</span>
+                            <span class="user-name" id="header-user-name">Admin</span>
+                            <span class="user-role" id="header-user-role">Administrator</span>
                         </div>
                     </div>
                 </div>
@@ -222,6 +269,8 @@
                         </div>
                     </div>
 
+                    <!-- ADMIN DASHBOARD CONTAINER (Admin & Teacher) -->
+                    <div id="admin-dashboard-container">
                     <!-- KPI Cards -->
                     <div class="stats-grid">
                         <div class="stat-card" id="card-students">
@@ -386,6 +435,654 @@
                                     <p>School will remain closed.</p>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+                    </div> <!-- end admin-dashboard-container -->
+
+                    <!-- STUDENT DEDICATED DASHBOARD CONTAINER (P4.2) -->
+                    <div id="student-dashboard-container" class="hidden">
+                        <!-- Unlinked Student Profile Warning -->
+                        <div id="student-unlinked-alert" class="alert-box alert-warning hidden" style="margin-bottom: var(--space-5); padding: 14px 18px; border-radius: var(--radius-md); background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.3); color: #d97706; display: flex; align-items: center; gap: 12px;">
+                            <i class="fa-solid fa-triangle-exclamation" style="font-size: 20px;"></i>
+                            <div>
+                                <strong style="display: block; font-size: var(--text-sm);">Student Profile Not Linked</strong>
+                                <span style="font-size: var(--text-xs); color: var(--text-secondary);">Your portal login is not linked to an active student record. Please contact the school administration office to verify your student enrollment.</span>
+                            </div>
+                        </div>
+
+                        <!-- Student Welcome & Profile Banner -->
+                        <div class="student-welcome-banner section-card" style="margin-bottom: var(--space-5); background: linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-elevated) 100%); border-left: 4px solid var(--accent, #6366f1); padding: var(--space-5) var(--space-6);">
+                            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-4);">
+                                <div style="display: flex; align-items: center; gap: var(--space-4);">
+                                    <div class="student-banner-avatar" style="width: 56px; height: 56px; border-radius: 50%; background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; box-shadow: 0 4px 12px rgba(99, 102, 241, 0.25);">
+                                        <i class="fa-solid fa-user-graduate"></i>
+                                    </div>
+                                    <div>
+                                        <div style="font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); font-weight: 600;">Student Portal</div>
+                                        <h2 id="student-dash-name" style="font-size: var(--text-xl); font-weight: 700; margin: 2px 0; color: var(--text-primary);">Student</h2>
+                                        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px;">
+                                            <span class="badge" id="student-dash-id" style="background: var(--bg-elevated); border: 1px solid var(--border-primary); color: var(--text-secondary); font-size: var(--text-xs); padding: 2px 8px; border-radius: 4px;">ID: —</span>
+                                            <span class="badge badge-primary" id="student-dash-class" style="background: rgba(99, 102, 241, 0.15); color: #6366f1; border: 1px solid rgba(99, 102, 241, 0.3); font-size: var(--text-xs); padding: 2px 8px; border-radius: 4px;">Class: —</span>
+                                            <span class="badge badge-success" style="background: var(--success-bg, rgba(16, 185, 129, 0.15)); color: var(--success, #10b981); border: 1px solid var(--success-border, rgba(16, 185, 129, 0.3)); font-size: var(--text-xs); padding: 2px 8px; border-radius: 4px;">Active</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div style="display: flex; gap: var(--space-2);">
+                                    <button class="btn-secondary btn-sm" onclick="app.navigateTo('student-profile-view')">
+                                        <i class="fa-solid fa-id-card"></i> View Full Profile
+                                    </button>
+                                    <button class="btn-secondary btn-sm" onclick="app.navigateTo('reports-view')">
+                                        <i class="fa-solid fa-file-invoice"></i> My Report Card
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Attendance Rate & Status KPI Cards -->
+                        <div class="stats-grid" style="margin-bottom: var(--space-5);">
+                            <div class="stat-card" id="student-card-att-rate">
+                                <div class="stat-icon" id="student-att-icon" style="background: var(--success-bg); color: var(--success);"><i class="fa-solid fa-percent"></i></div>
+                                <div class="stat-details">
+                                    <h3>Attendance Rate</h3>
+                                    <p id="student-stat-att-rate" class="stat-value">0%</p>
+                                    <span class="stat-change" id="student-stat-att-badge"><i class="fa-solid fa-check"></i> In Good Standing</span>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon bg-green"><i class="fa-solid fa-calendar-check"></i></div>
+                                <div class="stat-details">
+                                    <h3>Days Present</h3>
+                                    <p id="student-stat-present" class="stat-value">0</p>
+                                    <span class="stat-change neutral" id="student-stat-present-label">Recorded Days</span>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon bg-blue"><i class="fa-solid fa-clock"></i></div>
+                                <div class="stat-details">
+                                    <h3>Late / Excused</h3>
+                                    <p id="student-stat-late-excused" class="stat-value">0</p>
+                                    <span class="stat-change neutral" id="student-stat-late-label">Late: 0 | Excused: 0</span>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon" style="background: rgba(239, 68, 68, 0.12); color: #ef4444;"><i class="fa-solid fa-calendar-xmark"></i></div>
+                                <div class="stat-details">
+                                    <h3>Days Absent</h3>
+                                    <p id="student-stat-absent" class="stat-value">0</p>
+                                    <span class="stat-change neutral" id="student-stat-total-label">Total Days: 0</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Today's Timetable & Recent Results 2-Column Grid -->
+                        <div class="dashboard-grid" style="margin-bottom: var(--space-5);">
+                            <!-- Column 1: Today's Timetable -->
+                            <div class="section-card">
+                                <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span><i class="fa-solid fa-calendar-day" style="margin-right: 8px; color: #6366f1;"></i> Today's Schedule (<span id="student-dash-today-name">Today</span>)</span>
+                                    <button class="btn-secondary btn-sm" onclick="app.navigateTo('timetable-view')" style="padding: 4px 10px; font-size: var(--text-xs);">
+                                        Weekly Schedule
+                                    </button>
+                                </div>
+                                <div id="student-dash-timetable-list">
+                                    <div style="padding: 24px; text-align: center; color: var(--text-secondary); font-size: var(--text-sm);">
+                                        <i class="fa-solid fa-calendar-xmark" style="font-size: 28px; margin-bottom: 8px; opacity: 0.5; display: block;"></i>
+                                        No classes scheduled for today.
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Column 2: Recent Grades / Results -->
+                            <div class="section-card">
+                                <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span><i class="fa-solid fa-award" style="margin-right: 8px; color: #10b981;"></i> Recent Grades & Results</span>
+                                    <button class="btn-secondary btn-sm" onclick="app.navigateTo('results-view')" style="padding: 4px 10px; font-size: var(--text-xs);">
+                                        All Results
+                                    </button>
+                                </div>
+                                <div id="student-dash-marks-list">
+                                    <div style="padding: 24px; text-align: center; color: var(--text-secondary); font-size: var(--text-sm);">
+                                        <i class="fa-solid fa-file-lines" style="font-size: 28px; margin-bottom: 8px; opacity: 0.5; display: block;"></i>
+                                        No exam grades recorded yet.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Active School Notices Widget -->
+                        <div class="section-card" style="margin-bottom: var(--space-5);">
+                            <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+                                <span><i class="fa-solid fa-bullhorn" style="margin-right: 8px; color: #f59e0b;"></i> Announcements & Notices</span>
+                                <button class="btn-secondary btn-sm" onclick="app.navigateTo('notices-view')" style="padding: 4px 10px; font-size: var(--text-xs);">
+                                    View All Notices
+                                </button>
+                            </div>
+                            <div id="student-dash-notices-list">
+                                <div style="padding: 24px; text-align: center; color: var(--text-secondary); font-size: var(--text-sm);">
+                                    <i class="fa-solid fa-bell-slash" style="font-size: 28px; margin-bottom: 8px; opacity: 0.5; display: block;"></i>
+                                    No active announcements.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TEACHER DEDICATED DASHBOARD CONTAINER (P4.3) -->
+                    <div id="teacher-dashboard-container" class="hidden">
+                        <!-- Unlinked Teacher Profile Warning -->
+                        <div id="teacher-unlinked-alert" class="alert-box alert-warning hidden" style="margin-bottom: var(--space-5); padding: 14px 18px; border-radius: var(--radius-md); background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.3); color: #d97706; display: flex; align-items: center; gap: 12px;">
+                            <i class="fa-solid fa-triangle-exclamation" style="font-size: 20px;"></i>
+                            <div>
+                                <strong style="display: block; font-size: var(--text-sm);">Teacher Profile Not Linked</strong>
+                                <span style="font-size: var(--text-xs); color: var(--text-secondary);">Your user login is not linked to an active teacher staff record. Please contact the school administration to link your account.</span>
+                            </div>
+                        </div>
+
+                        <!-- Teacher Welcome & Profile Banner -->
+                        <div class="teacher-welcome-banner section-card" style="margin-bottom: var(--space-5); background: linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-elevated) 100%); border-left: 4px solid #0ea5e9; padding: var(--space-5) var(--space-6);">
+                            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-4);">
+                                <div style="display: flex; align-items: center; gap: var(--space-4);">
+                                    <div class="teacher-banner-avatar" style="width: 56px; height: 56px; border-radius: 50%; background: linear-gradient(135deg, #0ea5e9, #3b82f6); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; box-shadow: 0 4px 12px rgba(14, 165, 233, 0.25);">
+                                        <i class="fa-solid fa-chalkboard-user"></i>
+                                    </div>
+                                    <div>
+                                        <div style="font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); font-weight: 600;">Teacher Portal</div>
+                                        <h2 id="teacher-dash-name" style="font-size: var(--text-xl); font-weight: 700; margin: 2px 0; color: var(--text-primary);">Teacher</h2>
+                                        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px;">
+                                            <span class="badge" id="teacher-dash-subject" style="background: rgba(14, 165, 233, 0.15); color: #0284c7; border: 1px solid rgba(14, 165, 233, 0.3); font-size: var(--text-xs); padding: 2px 8px; border-radius: 4px;">Subject: —</span>
+                                            <span class="badge" id="teacher-dash-email" style="background: var(--bg-elevated); border: 1px solid var(--border-primary); color: var(--text-secondary); font-size: var(--text-xs); padding: 2px 8px; border-radius: 4px;">—</span>
+                                            <span class="badge badge-success" style="background: var(--success-bg, rgba(16, 185, 129, 0.15)); color: var(--success, #10b981); border: 1px solid var(--success-border, rgba(16, 185, 129, 0.3)); font-size: var(--text-xs); padding: 2px 8px; border-radius: 4px;">Verified Staff</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div style="display: flex; flex-wrap: wrap; gap: var(--space-2);">
+                                    <button class="btn-secondary btn-sm" onclick="app.navigateTo('teacher-profile-view')">
+                                        <i class="fa-solid fa-id-card"></i> My Profile
+                                    </button>
+                                    <button class="btn-primary btn-sm" onclick="app.navigateTo('marks-view')">
+                                        <i class="fa-solid fa-marker"></i> Enter Marks
+                                    </button>
+                                    <button class="btn-secondary btn-sm" onclick="app.navigateTo('attendance-view')">
+                                        <i class="fa-solid fa-clipboard-check"></i> Attendance
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 4 Summary KPI Cards -->
+                        <div class="stats-grid" style="margin-bottom: var(--space-5);">
+                            <div class="stat-card" id="teacher-card-classes">
+                                <div class="stat-icon" style="background: rgba(14, 165, 233, 0.12); color: #0ea5e9;"><i class="fa-solid fa-school"></i></div>
+                                <div class="stat-details">
+                                    <h3>Assigned Classes</h3>
+                                    <p id="teacher-stat-classes" class="stat-value">0</p>
+                                    <span class="stat-change neutral" id="teacher-stat-classes-sub">Teaching / Homeroom</span>
+                                </div>
+                            </div>
+                            <div class="stat-card" id="teacher-card-subjects">
+                                <div class="stat-icon" style="background: rgba(99, 102, 241, 0.12); color: #6366f1;"><i class="fa-solid fa-book"></i></div>
+                                <div class="stat-details">
+                                    <h3>Assigned Subjects</h3>
+                                    <p id="teacher-stat-subjects" class="stat-value">0</p>
+                                    <span class="stat-change neutral" id="teacher-stat-subjects-sub">Active Assignments</span>
+                                </div>
+                            </div>
+                            <div class="stat-card" id="teacher-card-students">
+                                <div class="stat-icon" style="background: rgba(16, 185, 129, 0.12); color: #10b981;"><i class="fa-solid fa-user-graduate"></i></div>
+                                <div class="stat-details">
+                                    <h3>Total Students</h3>
+                                    <p id="teacher-stat-students" class="stat-value">0</p>
+                                    <span class="stat-change neutral" id="teacher-stat-students-sub">In Assigned Classes</span>
+                                </div>
+                            </div>
+                            <div class="stat-card" id="teacher-card-today-classes">
+                                <div class="stat-icon" style="background: rgba(245, 158, 11, 0.12); color: #f59e0b;"><i class="fa-solid fa-calendar-day"></i></div>
+                                <div class="stat-details">
+                                    <h3>Today's Classes</h3>
+                                    <p id="teacher-stat-today-classes" class="stat-value">0</p>
+                                    <span class="stat-change neutral" id="teacher-stat-today-sub">Scheduled Periods</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 2-Column Dashboard Grid: Timetable & Assigned Subjects -->
+                        <div class="dashboard-grid" style="margin-bottom: var(--space-5);">
+                            <!-- Column 1: Today's Schedule -->
+                            <div class="section-card">
+                                <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span><i class="fa-solid fa-clock" style="margin-right: 8px; color: #0ea5e9;"></i> Today's Timetable</span>
+                                    <button class="btn-secondary btn-sm" onclick="app.navigateTo('timetable-view')" style="padding: 3px 8px; font-size: var(--text-xs);">
+                                        Full Timetable
+                                    </button>
+                                </div>
+                                <div id="teacher-today-schedule-list" style="margin-top: 12px;">
+                                    <!-- Schedule items inserted here -->
+                                </div>
+                            </div>
+
+                            <!-- Column 2: Assigned Subjects & Classes -->
+                            <div class="section-card">
+                                <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span><i class="fa-solid fa-list-check" style="margin-right: 8px; color: #6366f1;"></i> My Assigned Subjects</span>
+                                    <span class="badge" id="teacher-assigned-badge" style="background: var(--bg-elevated); font-size: 11px;">0 Active</span>
+                                </div>
+                                <div id="teacher-assigned-subjects-list" style="margin-top: 12px;">
+                                    <!-- List of assigned subjects inserted here -->
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 2-Column Dashboard Grid: Recent Marks/Exams & Notices -->
+                        <div class="dashboard-grid" style="margin-bottom: var(--space-5);">
+                            <!-- Column 1: Recent Exams & Marks -->
+                            <div class="section-card">
+                                <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span><i class="fa-solid fa-square-poll-vertical" style="margin-right: 8px; color: #10b981;"></i> Recent Marks Recorded</span>
+                                    <button class="btn-secondary btn-sm" onclick="app.navigateTo('marks-view')" style="padding: 3px 8px; font-size: var(--text-xs);">
+                                        Manage Marks
+                                    </button>
+                                </div>
+                                <div id="teacher-recent-marks-list" style="margin-top: 12px;">
+                                    <!-- Marks rows inserted here -->
+                                </div>
+                            </div>
+
+                            <!-- Column 2: School Notices for Staff -->
+                            <div class="section-card">
+                                <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span><i class="fa-solid fa-bullhorn" style="margin-right: 8px; color: #f59e0b;"></i> School Staff Announcements</span>
+                                    <button class="btn-secondary btn-sm" onclick="app.navigateTo('notices-view')" style="padding: 3px 8px; font-size: var(--text-xs);">
+                                        All Notices
+                                    </button>
+                                </div>
+                                <div id="teacher-notices-list" style="margin-top: 12px;">
+                                    <!-- Notices inserted here -->
+                                </div>
+                            </div>
+                        </div>
+                    </div> <!-- end teacher-dashboard-container -->
+
+                    <!-- PARENT DEDICATED DASHBOARD CONTAINER (P4.5) -->
+                    <div id="parent-dashboard-container" class="hidden">
+                        <!-- Unlinked Parent Account Warning -->
+                        <div id="parent-unlinked-alert" class="alert-box alert-warning hidden" style="margin-bottom: var(--space-5); padding: 14px 18px; border-radius: var(--radius-md); background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.3); color: #d97706; display: flex; align-items: center; gap: 12px;">
+                            <i class="fa-solid fa-triangle-exclamation" style="font-size: 20px;"></i>
+                            <div>
+                                <strong style="display: block; font-size: var(--text-sm);">No Children Linked to Account</strong>
+                                <span style="font-size: var(--text-xs); color: var(--text-secondary);">Your parent portal login is not currently linked to any enrolled student records. Please contact the school administration office to have your children linked to your account.</span>
+                            </div>
+                        </div>
+
+                        <!-- Parent Welcome & Child Switcher Banner -->
+                        <div class="parent-welcome-banner section-card" style="margin-bottom: var(--space-5); background: linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-elevated) 100%); border-left: 4px solid #f59e0b; padding: var(--space-5) var(--space-6);">
+                            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-4);">
+                                <div style="display: flex; align-items: center; gap: var(--space-4);">
+                                    <div class="parent-banner-avatar" style="width: 56px; height: 56px; border-radius: 50%; background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; box-shadow: 0 4px 12px rgba(245, 158, 11, 0.25);">
+                                        <i class="fa-solid fa-children"></i>
+                                    </div>
+                                    <div>
+                                        <div style="font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); font-weight: 600;">Parent & Guardian Portal</div>
+                                        <h2 id="parent-dash-name" style="font-size: var(--text-xl); font-weight: 700; margin: 2px 0; color: var(--text-primary);">Parent</h2>
+                                        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px;">
+                                            <span class="badge" id="parent-dash-children-count" style="background: rgba(245, 158, 11, 0.15); color: #d97706; border: 1px solid rgba(245, 158, 11, 0.3); font-size: var(--text-xs); padding: 2px 8px; border-radius: 4px;">Linked Children: 0</span>
+                                            <span class="badge" id="parent-dash-email-badge" style="background: var(--bg-elevated); border: 1px solid var(--border-primary); color: var(--text-secondary); font-size: var(--text-xs); padding: 2px 8px; border-radius: 4px;">—</span>
+                                            <span class="badge badge-success" style="background: var(--success-bg, rgba(16, 185, 129, 0.15)); color: var(--success, #10b981); border: 1px solid var(--success-border, rgba(16, 185, 129, 0.3)); font-size: var(--text-xs); padding: 2px 8px; border-radius: 4px;">Active Parent</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div style="display: flex; flex-direction: column; gap: 8px; align-items: flex-end;">
+                                    <div id="parent-dash-switcher-row" style="display: flex; align-items: center; gap: 8px;">
+                                        <label for="parent-dash-child-select" style="font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; color: var(--text-secondary);">Viewing Child:</label>
+                                        <select id="parent-dash-child-select" onchange="app.onParentDashboardChildChange()" style="padding: 6px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-primary); background: var(--bg-input); color: var(--text-primary); font-size: var(--text-sm); font-weight: 600;">
+                                            <option value="">Loading children...</option>
+                                        </select>
+                                    </div>
+                                    <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
+                                        <button class="btn-secondary btn-sm" onclick="app.navigateTo('parent-children-view')">
+                                            <i class="fa-solid fa-children"></i> All Children
+                                        </button>
+                                        <button class="btn-secondary btn-sm" onclick="app.navigateTo('parent-attendance-view')">
+                                            <i class="fa-solid fa-clipboard-user"></i> Child Attendance
+                                        </button>
+                                        <button class="btn-secondary btn-sm" onclick="app.navigateTo('parent-results-view')">
+                                            <i class="fa-solid fa-square-poll-vertical"></i> Child Results
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Active Child KPI Cards -->
+                        <div class="stats-grid" style="margin-bottom: var(--space-5);">
+                            <div class="stat-card" id="parent-card-att-rate">
+                                <div class="stat-icon" id="parent-att-icon" style="background: var(--success-bg); color: var(--success);"><i class="fa-solid fa-percent"></i></div>
+                                <div class="stat-details">
+                                    <h3>Child Attendance</h3>
+                                    <p id="parent-stat-att-rate" class="stat-value">0%</p>
+                                    <span class="stat-change" id="parent-stat-att-badge"><i class="fa-solid fa-check"></i> Good Standing</span>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon bg-green"><i class="fa-solid fa-calendar-check"></i></div>
+                                <div class="stat-details">
+                                    <h3>Days Present</h3>
+                                    <p id="parent-stat-present" class="stat-value">0</p>
+                                    <span class="stat-change neutral" id="parent-stat-present-label">Recorded Days</span>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon" style="background: rgba(239, 68, 68, 0.12); color: #ef4444;"><i class="fa-solid fa-calendar-xmark"></i></div>
+                                <div class="stat-details">
+                                    <h3>Days Absent</h3>
+                                    <p id="parent-stat-absent" class="stat-value">0</p>
+                                    <span class="stat-change neutral" id="parent-stat-absent-label">Total Days: 0</span>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon" style="background: rgba(99, 102, 241, 0.12); color: #6366f1;"><i class="fa-solid fa-award"></i></div>
+                                <div class="stat-details">
+                                    <h3>Recent Grade</h3>
+                                    <p id="parent-stat-grade" class="stat-value">—</p>
+                                    <span class="stat-change neutral" id="parent-stat-grade-label">Latest Exam</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 2-Column Grid: Today's Timetable & Recent Marks -->
+                        <div class="dashboard-grid" style="margin-bottom: var(--space-5);">
+                            <!-- Column 1: Today's Schedule -->
+                            <div class="section-card">
+                                <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span><i class="fa-solid fa-calendar-day" style="margin-right: 8px; color: #6366f1;"></i> Today's Schedule</span>
+                                    <button class="btn-secondary btn-sm" onclick="app.navigateTo('timetable-view')" style="padding: 3px 8px; font-size: var(--text-xs);">
+                                        Weekly Timetable
+                                    </button>
+                                </div>
+                                <div id="parent-dash-timetable-list" style="margin-top: 12px;">
+                                    <div class="empty-state" style="padding: 24px; text-align: center; color: var(--text-secondary);">
+                                        <i class="fa-solid fa-calendar-xmark" style="font-size: 24px; margin-bottom: 8px; opacity: 0.5;"></i>
+                                        <p style="margin: 0; font-size: var(--text-sm);">No classes scheduled for today.</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Column 2: Recent Academic Marks -->
+                            <div class="section-card">
+                                <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span><i class="fa-solid fa-marker" style="margin-right: 8px; color: #10b981;"></i> Recent Exam Grades</span>
+                                    <button class="btn-secondary btn-sm" onclick="app.navigateTo('parent-results-view')" style="padding: 3px 8px; font-size: var(--text-xs);">
+                                        All Results
+                                    </button>
+                                </div>
+                                <div id="parent-dash-marks-list" style="margin-top: 12px;">
+                                    <div class="empty-state" style="padding: 24px; text-align: center; color: var(--text-secondary);">
+                                        <i class="fa-solid fa-square-poll-vertical" style="font-size: 24px; margin-bottom: 8px; opacity: 0.5;"></i>
+                                        <p style="margin: 0; font-size: var(--text-sm);">No exam marks recorded yet.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Parent & School Announcements Widget -->
+                        <div class="section-card" style="margin-bottom: var(--space-5);">
+                            <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+                                <span><i class="fa-solid fa-bullhorn" style="margin-right: 8px; color: #f59e0b;"></i> School Announcements for Parents</span>
+                                <button class="btn-secondary btn-sm" onclick="app.navigateTo('notices-view')" style="padding: 3px 8px; font-size: var(--text-xs);">
+                                    All Notices
+                                </button>
+                            </div>
+                            <div id="parent-notices-list" style="margin-top: 12px;">
+                                <div class="skeleton skeleton-row" style="height: 38px; margin-bottom: 8px;"></div>
+                            </div>
+                        </div>
+                    </div> <!-- end parent-dashboard-container -->
+                </div>
+
+                <!-- ==================== MY PROFILE (STUDENT P4.2) ==================== -->
+                <div id="student-profile-view" class="view-content hidden" data-roles="student">
+                    <div class="view-header">
+                        <div>
+                            <h2 class="view-header-title">My Profile</h2>
+                            <p class="view-header-subtitle">Your personal enrollment and school account details</p>
+                        </div>
+                        <button class="btn-secondary" onclick="app.loadStudentProfile()">
+                            <i class="fa-solid fa-rotate-right"></i> Refresh Profile
+                        </button>
+                    </div>
+
+                    <div class="section-card" style="margin-bottom: var(--space-5); background: linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-elevated) 100%); border-left: 4px solid var(--accent, #6366f1); padding: var(--space-6);">
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5);">
+                            <div style="width: 72px; height: 72px; border-radius: 50%; background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 700; box-shadow: 0 4px 16px rgba(99, 102, 241, 0.3);">
+                                <i class="fa-solid fa-user-graduate"></i>
+                            </div>
+                            <div style="flex: 1; min-width: 200px;">
+                                <h2 id="prof-student-fullname" style="font-size: var(--text-2xl); font-weight: 700; margin: 0 0 6px 0; color: var(--text-primary);">Student Full Name</h2>
+                                <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+                                    <span class="badge" id="prof-student-idnum" style="background: var(--bg-surface); border: 1px solid var(--border-primary); color: var(--text-primary); font-weight: 600; padding: 4px 10px; border-radius: 4px;">ID: —</span>
+                                    <span class="badge" id="prof-student-classname" style="background: rgba(99, 102, 241, 0.15); color: #6366f1; border: 1px solid rgba(99, 102, 241, 0.3); font-weight: 600; padding: 4px 10px; border-radius: 4px;">Class: —</span>
+                                    <span class="badge badge-success" style="background: var(--success-bg); color: var(--success); border: 1px solid var(--success-border); padding: 4px 10px; border-radius: 4px;">Enrolled Student</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="dashboard-grid" style="margin-bottom: var(--space-5);">
+                        <!-- Academic Information -->
+                        <div class="section-card">
+                            <div class="section-title"><i class="fa-solid fa-graduation-cap" style="margin-right: 8px; color: #6366f1;"></i> Academic Enrollment</div>
+                            <table class="data-table" style="width: 100%;">
+                                <tbody>
+                                    <tr>
+                                        <td style="font-weight: 600; width: 40%; color: var(--text-secondary);">Student ID Number</td>
+                                        <td id="prof-table-idnum" style="font-weight: 600;">—</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600; color: var(--text-secondary);">Enrolled Class</td>
+                                        <td id="prof-table-classname">—</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600; color: var(--text-secondary);">Class ID Reference</td>
+                                        <td id="prof-table-classid" style="font-family: monospace; font-size: var(--text-xs); color: var(--text-secondary);">—</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600; color: var(--text-secondary);">Enrollment Status</td>
+                                        <td><span class="badge badge-success">Active Enrolled</span></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Personal & Account Information -->
+                        <div class="section-card">
+                            <div class="section-title"><i class="fa-solid fa-user-shield" style="margin-right: 8px; color: #10b981;"></i> Personal & Account Info</div>
+                            <table class="data-table" style="width: 100%;">
+                                <tbody>
+                                    <tr>
+                                        <td style="font-weight: 600; width: 40%; color: var(--text-secondary);">Gender</td>
+                                        <td id="prof-table-gender">—</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600; color: var(--text-secondary);">Contact / Phone</td>
+                                        <td id="prof-table-contact">—</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600; color: var(--text-secondary);">Portal Username</td>
+                                        <td id="prof-table-username">—</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600; color: var(--text-secondary);">Registered Email</td>
+                                        <td id="prof-table-email">—</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600; color: var(--text-secondary);">Role</td>
+                                        <td><span class="badge" style="background: rgba(99, 102, 241, 0.15); color: #6366f1;">Student</span></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ==================== MY PROFILE (TEACHER P4.3) ==================== -->
+                <div id="teacher-profile-view" class="view-content hidden" data-roles="teacher">
+                    <div class="view-header">
+                        <div>
+                            <h2 class="view-header-title">Teacher Profile</h2>
+                            <p class="view-header-subtitle">Your personal teaching credentials and academic assignments</p>
+                        </div>
+                        <button class="btn-secondary" onclick="app.loadTeacherProfile()">
+                            <i class="fa-solid fa-rotate-right"></i> Refresh Profile
+                        </button>
+                    </div>
+
+                    <div class="section-card" style="margin-bottom: var(--space-5); background: linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-elevated) 100%); border-left: 4px solid #0ea5e9; padding: var(--space-6);">
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5);">
+                            <div style="width: 72px; height: 72px; border-radius: 50%; background: linear-gradient(135deg, #0ea5e9, #3b82f6); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 700; box-shadow: 0 4px 16px rgba(14, 165, 233, 0.3);">
+                                <i class="fa-solid fa-chalkboard-user"></i>
+                            </div>
+                            <div style="flex: 1; min-width: 200px;">
+                                <h2 id="prof-teacher-fullname" style="font-size: var(--text-2xl); font-weight: 700; margin: 0 0 6px 0; color: var(--text-primary);">Teacher Full Name</h2>
+                                <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+                                    <span class="badge" id="prof-teacher-subject" style="background: rgba(14, 165, 233, 0.15); color: #0284c7; border: 1px solid rgba(14, 165, 233, 0.3); font-weight: 600; padding: 4px 10px; border-radius: 4px;">Subject: —</span>
+                                    <span class="badge" id="prof-teacher-specialization" style="background: var(--bg-surface); border: 1px solid var(--border-primary); color: var(--text-primary); font-weight: 600; padding: 4px 10px; border-radius: 4px;">Specialization: —</span>
+                                    <span class="badge badge-success" style="background: var(--success-bg); color: var(--success); border: 1px solid var(--success-border); padding: 4px 10px; border-radius: 4px;">Academic Staff</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="dashboard-grid" style="margin-bottom: var(--space-5);">
+                        <!-- Teaching Information -->
+                        <div class="section-card">
+                            <div class="section-title"><i class="fa-solid fa-briefcase" style="margin-right: 8px; color: #0ea5e9;"></i> Teaching Credentials</div>
+                            <table class="data-table" style="width: 100%;">
+                                <tbody>
+                                    <tr>
+                                        <td style="font-weight: 600; width: 40%; color: var(--text-secondary);">Subject Field</td>
+                                        <td id="prof-table-t-subject" style="font-weight: 600;">—</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600; color: var(--text-secondary);">Specialization</td>
+                                        <td id="prof-table-t-spec">—</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600; color: var(--text-secondary);">Highest Qualification</td>
+                                        <td id="prof-table-t-qual">—</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600; color: var(--text-secondary);">Staff Status</td>
+                                        <td><span class="badge badge-success" id="prof-table-t-status">Active</span></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Account & Contact Details -->
+                        <div class="section-card">
+                            <div class="section-title"><i class="fa-solid fa-address-card" style="margin-right: 8px; color: #0ea5e9;"></i> Contact & System Account</div>
+                            <table class="data-table" style="width: 100%;">
+                                <tbody>
+                                    <tr>
+                                        <td style="font-weight: 600; width: 40%; color: var(--text-secondary);">Staff Email</td>
+                                        <td id="prof-table-t-email">—</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600; color: var(--text-secondary);">Contact Phone</td>
+                                        <td id="prof-table-t-phone">—</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600; color: var(--text-secondary);">User Account</td>
+                                        <td id="prof-table-t-username">—</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600; color: var(--text-secondary);">Account Role</td>
+                                        <td><span class="badge" style="background: rgba(14, 165, 233, 0.15); color: #0ea5e9;">Teacher</span></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ==================== MY ATTENDANCE (STUDENT P4.2) ==================== -->
+                <div id="student-attendance-view" class="view-content hidden" data-roles="student">
+                    <div class="view-header">
+                        <div>
+                            <h2 class="view-header-title">My Attendance</h2>
+                            <p class="view-header-subtitle">Your attendance compliance, summary statistics, and complete record history</p>
+                        </div>
+                        <button class="btn-secondary" onclick="app.loadStudentAttendance()">
+                            <i class="fa-solid fa-rotate-right"></i> Refresh Attendance
+                        </button>
+                    </div>
+
+                    <!-- Attendance KPI Summary -->
+                    <div class="stats-grid" style="margin-bottom: var(--space-5);">
+                        <div class="stat-card">
+                            <div class="stat-icon" id="student-att-page-icon" style="background: var(--success-bg); color: var(--success);"><i class="fa-solid fa-percent"></i></div>
+                            <div class="stat-details">
+                                <h3>Attendance Rate</h3>
+                                <p id="student-att-page-rate" class="stat-value">0%</p>
+                                <span class="stat-change" id="student-att-page-badge"><i class="fa-solid fa-check"></i> Good Standing</span>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon bg-green"><i class="fa-solid fa-user-check"></i></div>
+                            <div class="stat-details">
+                                <h3>Present Days</h3>
+                                <p id="student-att-page-present" class="stat-value">0</p>
+                                <span class="stat-change neutral" id="student-att-page-present-pct">0% of total</span>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon bg-blue"><i class="fa-solid fa-user-clock"></i></div>
+                            <div class="stat-details">
+                                <h3>Late / Excused</h3>
+                                <p id="student-att-page-late-excused" class="stat-value">0</p>
+                                <span class="stat-change neutral" id="student-att-page-late-detail">Late: 0 | Excused: 0</span>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon" style="background: rgba(239, 68, 68, 0.12); color: #ef4444;"><i class="fa-solid fa-user-xmark"></i></div>
+                            <div class="stat-details">
+                                <h3>Absent Days</h3>
+                                <p id="student-att-page-absent" class="stat-value">0</p>
+                                <span class="stat-change neutral" id="student-att-page-total">Total: 0 Days</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Attendance Policy Alert Box -->
+                    <div id="student-att-policy-box" class="section-card" style="margin-bottom: var(--space-5); padding: 14px 18px; border-left: 4px solid #10b981; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                        <div style="display: flex; align-items: center; gap: 12px;">
+                            <i class="fa-solid fa-shield-halved" style="font-size: 20px; color: #10b981;"></i>
+                            <div>
+                                <strong style="font-size: var(--text-sm);">School Attendance Policy</strong>
+                                <span style="font-size: var(--text-xs); color: var(--text-secondary); display: block;">Students are required to maintain a minimum attendance rate of <span id="student-att-policy-pct" style="font-weight: 700;">75%</span>.</span>
+                            </div>
+                        </div>
+                        <span class="badge" id="student-att-policy-status" style="background: var(--success-bg); color: var(--success); padding: 4px 10px; border-radius: 4px; font-weight: 600;">Compliant</span>
+                    </div>
+
+                    <!-- Attendance History Table -->
+                    <div class="section-card">
+                        <div class="section-title"><i class="fa-solid fa-calendar-days" style="margin-right: 8px;"></i> Attendance Record History</div>
+                        <div class="table-wrapper">
+                            <table class="data-table" id="student-attendance-table">
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Day of Week</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="student-attendance-table-body">
+                                    <tr>
+                                        <td colspan="3" style="text-align: center; padding: 24px; color: var(--text-secondary);">
+                                            No attendance records found.
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
                         </div>
                     </div>
                 </div>
@@ -1287,6 +1984,211 @@
                     </div>
                 </div>
 
+                <!-- ==================== PARENT PORTAL VIEWS (P4.5) ==================== -->
+
+                <!-- 1. My Children View -->
+                <div id="parent-children-view" class="view-content hidden" data-roles="parent">
+                    <div class="view-header">
+                        <div>
+                            <h2 class="view-header-title">My Children</h2>
+                            <p class="view-header-subtitle">Enrolled students linked to your parent portal account</p>
+                        </div>
+                        <button class="btn-secondary" onclick="app.loadParentChildren()">
+                            <i class="fa-solid fa-rotate-right"></i> Refresh
+                        </button>
+                    </div>
+
+                    <div id="parent-children-container">
+                        <div class="empty-state" style="padding: 40px; text-align: center;">
+                            <i class="fa-solid fa-spinner fa-spin" style="font-size: 28px; margin-bottom: 12px; color: var(--primary-color);"></i>
+                            <p style="margin: 0; color: var(--text-secondary);">Loading your linked children...</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Parent Attendance View -->
+                <div id="parent-attendance-view" class="view-content hidden" data-roles="parent">
+                    <div class="view-header">
+                        <div>
+                            <h2 class="view-header-title">Children's Attendance</h2>
+                            <p class="view-header-subtitle">Attendance compliance, statistics, and record history for your children</p>
+                        </div>
+                        <button class="btn-secondary" onclick="app.loadParentAttendance()">
+                            <i class="fa-solid fa-rotate-right"></i> Refresh Attendance
+                        </button>
+                    </div>
+
+                    <!-- Child Selector Bar -->
+                    <div class="section-card" style="margin-bottom: var(--space-4); padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <i class="fa-solid fa-children" style="font-size: 18px; color: #f59e0b;"></i>
+                            <label for="parent-att-child-select" style="font-size: var(--text-sm); font-weight: 600; color: var(--text-primary);">Select Child:</label>
+                            <select id="parent-att-child-select" onchange="app.onParentAttendanceChildChange()" style="padding: 6px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-primary); background: var(--bg-input); color: var(--text-primary); font-size: var(--text-sm); font-weight: 600; min-width: 180px;">
+                                <option value="">Loading children...</option>
+                            </select>
+                        </div>
+                        <div id="parent-att-child-badge" style="font-size: var(--text-xs); color: var(--text-secondary);"></div>
+                    </div>
+
+                    <!-- Attendance KPI Cards -->
+                    <div class="stats-grid" style="margin-bottom: var(--space-5);">
+                        <div class="stat-card">
+                            <div class="stat-icon" id="parent-att-page-icon" style="background: var(--success-bg); color: var(--success);"><i class="fa-solid fa-percent"></i></div>
+                            <div class="stat-details">
+                                <h3>Attendance Rate</h3>
+                                <p id="parent-att-page-rate" class="stat-value">0%</p>
+                                <span class="stat-change" id="parent-att-page-badge"><i class="fa-solid fa-check"></i> Good Standing</span>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon bg-green"><i class="fa-solid fa-user-check"></i></div>
+                            <div class="stat-details">
+                                <h3>Present Days</h3>
+                                <p id="parent-att-page-present" class="stat-value">0</p>
+                                <span class="stat-change neutral" id="parent-att-page-present-pct">0% of total</span>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon bg-blue"><i class="fa-solid fa-user-clock"></i></div>
+                            <div class="stat-details">
+                                <h3>Late / Excused</h3>
+                                <p id="parent-att-page-late-excused" class="stat-value">0</p>
+                                <span class="stat-change neutral" id="parent-att-page-late-detail">Late: 0 | Excused: 0</span>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon" style="background: rgba(239, 68, 68, 0.12); color: #ef4444;"><i class="fa-solid fa-user-xmark"></i></div>
+                            <div class="stat-details">
+                                <h3>Absent Days</h3>
+                                <p id="parent-att-page-absent" class="stat-value">0</p>
+                                <span class="stat-change neutral" id="parent-att-page-total">Total: 0 Days</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Attendance Policy Alert Box -->
+                    <div class="section-card" style="margin-bottom: var(--space-5); padding: 14px 18px; border-left: 4px solid #10b981; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                        <div style="display: flex; align-items: center; gap: 12px;">
+                            <i class="fa-solid fa-shield-halved" style="font-size: 20px; color: #10b981;"></i>
+                            <div>
+                                <strong style="font-size: var(--text-sm);">School Attendance Policy</strong>
+                                <span style="font-size: var(--text-xs); color: var(--text-secondary); display: block;">Students are required to maintain a minimum attendance rate of <span style="font-weight: 700;">75%</span>.</span>
+                            </div>
+                        </div>
+                        <span class="badge" id="parent-att-policy-status" style="background: var(--success-bg); color: var(--success); padding: 4px 10px; border-radius: 4px; font-weight: 600;">Compliant</span>
+                    </div>
+
+                    <!-- Attendance History Table -->
+                    <div class="section-card">
+                        <div class="section-title"><i class="fa-solid fa-calendar-days" style="margin-right: 8px;"></i> Attendance Record History</div>
+                        <div class="table-wrapper">
+                            <table class="data-table" id="parent-attendance-table">
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Day of Week</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="parent-attendance-tbody">
+                                    <tr>
+                                        <td colspan="3" style="text-align: center; padding: 24px; color: var(--text-secondary);">
+                                            No attendance records found for this student.
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Parent Results View -->
+                <div id="parent-results-view" class="view-content hidden" data-roles="parent">
+                    <div class="view-header">
+                        <div>
+                            <h2 class="view-header-title">Children's Results</h2>
+                            <p class="view-header-subtitle">Academic marks, exam grades, and progress records for your children</p>
+                        </div>
+                        <button class="btn-secondary" onclick="app.loadParentResults()">
+                            <i class="fa-solid fa-rotate-right"></i> Refresh Results
+                        </button>
+                    </div>
+
+                    <!-- Child Selector Bar -->
+                    <div class="section-card" style="margin-bottom: var(--space-4); padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <i class="fa-solid fa-children" style="font-size: 18px; color: #6366f1;"></i>
+                            <label for="parent-res-child-select" style="font-size: var(--text-sm); font-weight: 600; color: var(--text-primary);">Select Child:</label>
+                            <select id="parent-res-child-select" onchange="app.onParentResultsChildChange()" style="padding: 6px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-primary); background: var(--bg-input); color: var(--text-primary); font-size: var(--text-sm); font-weight: 600; min-width: 180px;">
+                                <option value="">Loading children...</option>
+                            </select>
+                        </div>
+                        <div id="parent-res-child-badge" style="font-size: var(--text-xs); color: var(--text-secondary);"></div>
+                    </div>
+
+                    <!-- Results KPI Cards -->
+                    <div class="stats-grid" style="margin-bottom: var(--space-5);">
+                        <div class="stat-card">
+                            <div class="stat-icon" style="background: rgba(99, 102, 241, 0.12); color: #6366f1;"><i class="fa-solid fa-file-pen"></i></div>
+                            <div class="stat-details">
+                                <h3>Total Exams</h3>
+                                <p id="parent-res-total-exams" class="stat-value">0</p>
+                                <span class="stat-change neutral">Recorded Assessments</span>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon" style="background: var(--success-bg); color: var(--success);"><i class="fa-solid fa-chart-line"></i></div>
+                            <div class="stat-details">
+                                <h3>Average Score</h3>
+                                <p id="parent-res-avg-score" class="stat-value">0%</p>
+                                <span class="stat-change" id="parent-res-avg-badge"><i class="fa-solid fa-check"></i> Overall Standing</span>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon bg-green"><i class="fa-solid fa-circle-check"></i></div>
+                            <div class="stat-details">
+                                <h3>Passed Exams</h3>
+                                <p id="parent-res-passed" class="stat-value">0</p>
+                                <span class="stat-change neutral" id="parent-res-passed-label">0 Failed</span>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon" style="background: rgba(245, 158, 11, 0.12); color: #f59e0b;"><i class="fa-solid fa-trophy"></i></div>
+                            <div class="stat-details">
+                                <h3>Highest Score</h3>
+                                <p id="parent-res-top-score" class="stat-value">—</p>
+                                <span class="stat-change neutral" id="parent-res-top-subject">Best Performance</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Results Table -->
+                    <div class="section-card">
+                        <div class="section-title"><i class="fa-solid fa-square-poll-vertical" style="margin-right: 8px;"></i> Academic Results Record</div>
+                        <div class="table-wrapper">
+                            <table class="data-table" id="parent-results-table">
+                                <thead>
+                                    <tr>
+                                        <th>Exam</th>
+                                        <th>Subject</th>
+                                        <th>Score</th>
+                                        <th>Percentage</th>
+                                        <th>Grade</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="parent-results-tbody">
+                                    <tr>
+                                        <td colspan="6" style="text-align: center; padding: 24px; color: var(--text-secondary);">
+                                            No examination results found for this student.
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
             </div>
         </main>
     </div>
@@ -1705,6 +2607,7 @@
                         <option value="student">Student</option>
                         <option value="teacher">Teacher</option>
                         <option value="admin">Administrator</option>
+                        <option value="parent">Parent / Guardian</option>
                     </select>
                 </div>
                 <div class="form-group" id="user-student-group">
@@ -1718,6 +2621,20 @@
                     <select id="user-teacher">
                         <option value="">No Teacher Linked</option>
                     </select>
+                </div>
+                <!-- Parent: link children (shown after account created) -->
+                <div class="form-group hidden" id="user-parent-children-group">
+                    <label>Linked Children</label>
+                    <div id="user-parent-children-list" style="font-size:var(--text-sm); color:var(--text-secondary); margin-bottom:6px;">Save account first, then link children below.</div>
+                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;" id="user-parent-link-row">
+                        <select id="user-parent-student-select" style="flex:1; min-width:160px; padding:6px 10px; border-radius:var(--radius-sm); border:1px solid var(--border-primary); background:var(--bg-input); color:var(--text-primary);">
+                            <option value="">Select student to link...</option>
+                        </select>
+                        <input type="text" id="user-parent-relationship" placeholder="Relationship (e.g. Father)" maxlength="50" style="width:140px; padding:6px 10px; border-radius:var(--radius-sm); border:1px solid var(--border-primary); background:var(--bg-input); color:var(--text-primary);">
+                        <button type="button" class="btn-primary" id="user-parent-link-btn" onclick="app.linkChildToParent()" style="white-space:nowrap;">
+                            <i class="fa-solid fa-link"></i> Link
+                        </button>
+                    </div>
                 </div>
                 <div class="form-group" id="user-password-group">
                     <label for="user-password" id="user-password-label">Password <span class="required" id="user-password-req">*</span></label>
@@ -1941,6 +2858,7 @@
                             <option value="all">All (Everyone)</option>
                             <option value="teacher">Teachers Only</option>
                             <option value="student">Students Only</option>
+                            <option value="parent">Parents Only</option>
                         </select>
                     </div>
                     <div class="form-group">
