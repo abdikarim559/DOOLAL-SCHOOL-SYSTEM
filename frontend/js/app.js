@@ -712,6 +712,153 @@ const app = {
 
         this.initCharts();
         this.loadDashboardNotices();
+        if (this.currentRole === 'admin') {
+            this.loadDashboardAnalytics();
+        }
+    },
+
+    /* =========================================================
+       P5 ADVANCED ANALYTICS (ADMIN DASHBOARD)
+       ========================================================= */
+    async loadDashboardAnalytics() {
+        const grid = document.getElementById('analytics-dashboard-grid');
+        if (!grid) return;
+
+        const classFilter = document.getElementById('analytics-filter-class');
+        const selectedClassId = classFilter?.value || '';
+
+        try {
+            let url = '/analytics/admin-summary';
+            if (selectedClassId) {
+                url += `?class_id=${encodeURIComponent(selectedClassId)}`;
+            }
+            const data = await this.apiCall(url);
+            if (!data) return;
+
+            // 1. Populate Class Filter dropdown if only 1 option
+            if (classFilter && classFilter.options.length <= 1 && data.enrollment?.class_breakdown) {
+                const currentVal = classFilter.value;
+                classFilter.innerHTML = '<option value="">All Classes</option>';
+                data.enrollment.class_breakdown.forEach(cls => {
+                    const opt = document.createElement('option');
+                    opt.value = cls.class_id;
+                    opt.textContent = cls.class_name;
+                    classFilter.appendChild(opt);
+                });
+                classFilter.value = currentVal;
+            }
+
+            // 2. Update Header Badges
+            const totalStuBadge = document.getElementById('analytics-total-students-badge');
+            if (totalStuBadge) {
+                const count = data.enrollment?.total_students || 0;
+                totalStuBadge.textContent = `${count} Student${count !== 1 ? 's' : ''}`;
+            }
+
+            const overallAttBadge = document.getElementById('analytics-overall-att-badge');
+            if (overallAttBadge) {
+                const rate = data.attendance_summary?.attendance_rate || 0;
+                overallAttBadge.textContent = `${rate}% Overall`;
+                overallAttBadge.className = `badge ${rate >= 80 ? 'badge-success' : (rate >= 60 ? 'badge-warning' : 'badge-danger')}`;
+            }
+
+            const overallPassBadge = document.getElementById('analytics-overall-pass-badge');
+            if (overallPassBadge) {
+                const passRate = data.examination_performance?.overall_pass_rate || 0;
+                overallPassBadge.textContent = `${passRate}% Pass Rate`;
+                overallPassBadge.className = `badge ${passRate >= 70 ? 'badge-success' : (passRate >= 50 ? 'badge-warning' : 'badge-danger')}`;
+            }
+
+            // 3. Render Class Enrollment Breakdown
+            const enrollList = document.getElementById('analytics-class-enrollment-list');
+            if (enrollList) {
+                const classes = data.enrollment?.class_breakdown || [];
+                if (!classes.length) {
+                    enrollList.innerHTML = '<div class="empty-cell" style="padding:16px;font-size:var(--text-xs);">No class enrollment data available.</div>';
+                } else {
+                    enrollList.innerHTML = classes.map(c => `
+                        <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 4px;border-bottom:1px solid var(--border-primary);">
+                            <span style="font-weight:600;font-size:var(--text-xs);color:var(--text-primary);">${this.escapeHtml(c.class_name)}</span>
+                            <div style="display:flex;gap:6px;align-items:center;">
+                                <span class="badge badge-info" style="font-size:10px;padding:2px 6px;">${c.student_count} Total</span>
+                                <span class="badge" style="background:rgba(59,130,246,0.12);color:#3b82f6;border:1px solid rgba(59,130,246,0.25);font-size:10px;padding:2px 6px;">${c.male_count}M</span>
+                                <span class="badge" style="background:rgba(236,72,153,0.12);color:#ec4899;border:1px solid rgba(236,72,153,0.25);font-size:10px;padding:2px 6px;">${c.female_count}F</span>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+            }
+
+            // 4. Render Class Attendance Breakdown
+            const attList = document.getElementById('analytics-class-attendance-list');
+            if (attList) {
+                const attClasses = data.attendance_summary?.class_attendance || [];
+                if (!attClasses.length) {
+                    attList.innerHTML = '<div class="empty-cell" style="padding:16px;font-size:var(--text-xs);">No attendance records recorded for this class scope.</div>';
+                } else {
+                    attList.innerHTML = attClasses.map(c => {
+                        const barColor = c.attendance_rate >= 80 ? '#10b981' : (c.attendance_rate >= 60 ? '#f59e0b' : '#ef4444');
+                        return `
+                            <div style="margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--border-primary);">
+                                <div style="display:flex;justify-content:space-between;font-size:var(--text-xs);margin-bottom:4px;">
+                                    <span style="font-weight:600;color:var(--text-primary);">${this.escapeHtml(c.class_name)}</span>
+                                    <span style="color:var(--text-secondary);font-size:11px;"><strong>${c.attendance_rate}%</strong> (${c.present + c.late}/${c.total})</span>
+                                </div>
+                                <div style="width:100%;height:6px;background:var(--bg-elevated);border-radius:3px;overflow:hidden;border:1px solid var(--border-primary);">
+                                    <div style="width:${Math.min(100, c.attendance_rate)}%;height:100%;background:${barColor};border-radius:3px;transition:width 0.4s ease;"></div>
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+                }
+            }
+
+            // 5. Render Examination Grade Distribution
+            const gradeBars = document.getElementById('analytics-grade-dist-bars');
+            if (gradeBars) {
+                const perf = data.examination_performance || {};
+                const totalMarks = perf.total_marks_records || 0;
+                const dist = perf.grade_distribution || {};
+
+                if (!totalMarks) {
+                    gradeBars.innerHTML = '<div class="empty-cell" style="padding:16px;font-size:var(--text-xs);">No examination marks recorded for this scope.</div>';
+                } else {
+                    const gradeColors = {
+                        'A+': '#10b981',
+                        'A': '#059669',
+                        'B': '#3b82f6',
+                        'C': '#f59e0b',
+                        'D': '#f97316',
+                        'F': '#ef4444'
+                    };
+
+                    const gradeCards = ['A+', 'A', 'B', 'C', 'D', 'F'].map(g => {
+                        const count = dist[g] || 0;
+                        const pct = totalMarks > 0 ? ((count / totalMarks) * 100).toFixed(1) : '0.0';
+                        const color = gradeColors[g] || '#6366f1';
+                        return `
+                            <div style="background:var(--bg-elevated);padding:8px 6px;border-radius:var(--radius-sm);text-align:center;border:1px solid var(--border-primary);">
+                                <div style="font-size:12px;font-weight:700;color:${color};">${g}</div>
+                                <div style="font-size:15px;font-weight:700;color:var(--text-primary);margin:2px 0;">${count}</div>
+                                <div style="font-size:10px;color:var(--text-secondary);">${pct}%</div>
+                            </div>
+                        `;
+                    }).join('');
+
+                    gradeBars.innerHTML = `
+                        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:6px;margin-bottom:10px;">
+                            ${gradeCards}
+                        </div>
+                        <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:var(--bg-elevated);border-radius:var(--radius-sm);font-size:11px;color:var(--text-secondary);">
+                            <span>Marks Evaluated: <strong style="color:var(--text-primary);">${totalMarks}</strong></span>
+                            <span>Passing Mark: <strong style="color:var(--success);">${perf.pass_mark_threshold || 50}%</strong></span>
+                        </div>
+                    `;
+                }
+            }
+        } catch (err) {
+            console.error('Error loading analytics:', err);
+        }
     },
 
     async loadStudentDashboard() {
@@ -1696,12 +1843,12 @@ const app = {
             res = await this.apiCall('/students', 'POST', student);
         }
 
-        if (res && !res.error) {
+        if (res && !res.error && !res.message?.includes('already exists') && res._status !== 400 && res._status !== 409) {
             this.showNotification(`Student ${id ? 'updated' : 'added'} successfully`);
             this.closeModal('student-modal');
             this.loadStudents();
         } else {
-            this.showNotification(res?.error || 'Failed to save student', true);
+            this.showNotification(res?.message || res?.error || 'Failed to save student', true);
         }
 
         btn.disabled = false;
@@ -1833,12 +1980,12 @@ const app = {
             res = await this.apiCall('/teachers', 'POST', teacher);
         }
 
-        if (res && !res.error) {
+        if (res && !res.error && !res.message?.includes('already exists') && res._status !== 400 && res._status !== 409) {
             this.showNotification(`Teacher ${id ? 'updated' : 'added'} successfully`);
             this.closeModal('teacher-modal');
             this.loadTeachers();
         } else {
-            this.showNotification(res?.error || 'Failed to save teacher', true);
+            this.showNotification(res?.message || res?.error || 'Failed to save teacher', true);
         }
 
         btn.disabled = false;
@@ -2311,6 +2458,37 @@ const app = {
         document.getElementById('confirm-modal').classList.add('hidden');
     },
 
+    /**
+     * Generic confirmation dialog — used by timetable, notices, academic year, terms,
+     * subjects, class-subjects, exams, marks, user-status and parent-link flows.
+     * @param {string}   title       — Modal heading text
+     * @param {string}   message     — Body message text
+     * @param {Function} callback    — Async function to call when user confirms
+     * @param {string}   [btnClass]  — CSS class for confirm button (default 'btn-danger')
+     * @param {string}   [btnLabel]  — Label for confirm button (default 'Confirm')
+     */
+    showConfirm(title, message, callback, btnClass = 'btn-danger', btnLabel = 'Confirm') {
+        const titleEl = document.getElementById('confirm-title');
+        const msgEl   = document.getElementById('confirm-message');
+        const okBtn   = document.getElementById('confirm-action-btn');
+
+        if (titleEl) titleEl.textContent = title;
+        if (msgEl)   msgEl.textContent   = message;
+
+        // Update the confirm button label and style
+        if (okBtn) {
+            okBtn.textContent = btnLabel;
+            // Reset previous class variants and apply new one
+            okBtn.className = okBtn.className
+                .replace(/\bbtn-(danger|primary|warning|success|secondary)\b/g, '')
+                .trim();
+            okBtn.classList.add(btnClass || 'btn-danger');
+        }
+
+        document.getElementById('confirm-modal').classList.remove('hidden');
+        this._confirmCallback = callback;
+    },
+
     /* =========================================================
        MODALS
        ========================================================= */
@@ -2448,6 +2626,7 @@ const app = {
                     <td>${y.end_date ? y.end_date.slice(0, 10) : '—'}</td>
                     <td><span class="badge badge-${y.status === 'active' ? 'success' : 'secondary'}">${this.escapeHtml(y.status)}</span></td>
                     <td class="action-btns">
+                        ${y.status !== 'active' ? `<button class="btn-icon btn-activate" title="Activate Academic Year" onclick="app.activateAcademicYear('${y._id || y.id}')" style="color:var(--success);"><i class="fa-solid fa-circle-check"></i></button>` : ''}
                         <button class="btn-icon edit" title="Edit" onclick="app.editAcademicYear('${y._id || y.id}')"><i class="fa-solid fa-pencil"></i></button>
                         <button class="btn-icon delete" title="Delete" onclick="app.deleteAcademicYear('${y._id || y.id}', '${this.escapeHtml(y.name)}')"><i class="fa-solid fa-trash"></i></button>
                     </td>
@@ -2489,6 +2668,21 @@ const app = {
                 this.showNotification(err.message, true);
             }
         });
+    },
+
+    async activateAcademicYear(id) {
+        try {
+            const res = await fetch(`${API_URL}/academic-years/${id}/activate`, {
+                method: 'PATCH',
+                headers: { Authorization: `Bearer ${this.token}` }
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.message || 'Activation failed');
+            this.showNotification('Academic year activated successfully.');
+            this.loadAcademicYears();
+        } catch (err) {
+            this.showNotification(err.message, true);
+        }
     },
 
     async saveAcademicYear(e) {
@@ -2557,6 +2751,7 @@ const app = {
                     <td>${t.end_date ? t.end_date.slice(0, 10) : '—'}</td>
                     <td><span class="badge badge-${t.status === 'active' ? 'success' : 'secondary'}">${this.escapeHtml(t.status)}</span></td>
                     <td class="action-btns">
+                        ${t.status !== 'active' ? `<button class="btn-icon btn-activate" title="Activate Term" onclick="app.activateTerm('${t._id || t.id}')" style="color:var(--success);"><i class="fa-solid fa-circle-check"></i></button>` : ''}
                         <button class="btn-icon edit" title="Edit" onclick="app.editTerm('${t._id || t.id}')"><i class="fa-solid fa-pencil"></i></button>
                         <button class="btn-icon delete" title="Delete" onclick="app.deleteTerm('${t._id || t.id}', '${this.escapeHtml(t.name)}')"><i class="fa-solid fa-trash"></i></button>
                     </td>
@@ -2624,6 +2819,21 @@ const app = {
                 this.showNotification(err.message, true);
             }
         });
+    },
+
+    async activateTerm(id) {
+        try {
+            const res = await fetch(`${API_URL}/terms/${id}/activate`, {
+                method: 'PATCH',
+                headers: { Authorization: `Bearer ${this.token}` }
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.message || 'Activation failed');
+            this.showNotification('Term activated successfully.');
+            this.loadTerms();
+        } catch (err) {
+            this.showNotification(err.message, true);
+        }
     },
 
     async saveTerm(e) {
@@ -4471,6 +4681,121 @@ const app = {
     },
 
     /* =========================================================
+       REPORT EXPORTS & PRINTING (P5)
+       ========================================================= */
+    async downloadCsv(endpoint, defaultFilename = 'export.csv') {
+        try {
+            const url = endpoint.startsWith('http') ? endpoint : `${API_URL}${endpoint}`;
+            const res = await fetch(url, {
+                headers: { Authorization: `Bearer ${this.token}` }
+            });
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}));
+                throw new Error(errData.message || `Export failed with status ${res.status}`);
+            }
+            const blob = await res.blob();
+            let filename = defaultFilename;
+            const disposition = res.headers.get('content-disposition');
+            if (disposition && disposition.includes('filename=')) {
+                const match = disposition.match(/filename=["']?([^"']+)["']?/);
+                if (match && match[1]) filename = match[1];
+            }
+            const blobUrl = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(blobUrl);
+            this.showNotification('CSV exported successfully');
+        } catch (err) {
+            this.showNotification(err.message || 'CSV export failed', true);
+        }
+    },
+
+    exportAttendanceCsv() {
+        const classFilter = document.getElementById('attendance-class-filter')?.value || '';
+        const dateVal = document.getElementById('attendance-date')?.value || '';
+        const params = new URLSearchParams();
+        if (classFilter) {
+            const cls = this._classes ? this._classes.find(c => c.name === classFilter || (c._id || c.id) === classFilter) : null;
+            if (cls) {
+                params.append('class_id', cls._id || cls.id);
+            }
+        }
+        if (dateVal) {
+            params.append('start_date', dateVal);
+            params.append('end_date', dateVal);
+        }
+        const q = params.toString() ? `?${params.toString()}` : '';
+        this.downloadCsv(`/reports/export/attendance/csv${q}`, `attendance_report_${dateVal || 'all'}.csv`);
+    },
+
+    exportCurrentReportCsv() {
+        const type = document.getElementById('reports-type-select')?.value || 'student';
+        if (type === 'student') {
+            const studentId = document.getElementById('reports-filter-student')?.value;
+            if (!studentId) {
+                this.showNotification('Please select a student to export CSV.', true);
+                return;
+            }
+            const ayId = document.getElementById('reports-filter-year')?.value;
+            const termId = document.getElementById('reports-filter-term')?.value;
+            const q = [];
+            if (ayId) q.push(`academic_year_id=${encodeURIComponent(ayId)}`);
+            if (termId) q.push(`term_id=${encodeURIComponent(termId)}`);
+            const queryStr = q.length ? `?${q.join('&')}` : '';
+            this.downloadCsv(`/reports/export/student/${studentId}/csv${queryStr}`, `student_report_${studentId}.csv`);
+        } else if (type === 'class') {
+            const classId = document.getElementById('reports-filter-class')?.value;
+            if (!classId) {
+                this.showNotification('Please select a class to export CSV.', true);
+                return;
+            }
+            const ayId = document.getElementById('reports-filter-year')?.value;
+            const termId = document.getElementById('reports-filter-term')?.value;
+            const subId = document.getElementById('reports-filter-subject')?.value;
+            const q = [];
+            if (ayId) q.push(`academic_year_id=${encodeURIComponent(ayId)}`);
+            if (termId) q.push(`term_id=${encodeURIComponent(termId)}`);
+            if (subId) q.push(`subject_id=${encodeURIComponent(subId)}`);
+            const queryStr = q.length ? `?${q.join('&')}` : '';
+            this.downloadCsv(`/reports/export/class/${classId}/csv${queryStr}`, `class_report_${classId}.csv`);
+        } else if (type === 'exam') {
+            const examId = document.getElementById('reports-filter-exam')?.value;
+            if (!examId) {
+                this.showNotification('Please select an exam to export CSV.', true);
+                return;
+            }
+            this.downloadCsv(`/reports/export/exam/${examId}/csv`, `exam_report_${examId}.csv`);
+        } else {
+            this.showNotification('CSV export is available for Student, Class, and Exam reports.', true);
+        }
+    },
+
+    async printCurrentReport() {
+        try {
+            const settings = await this.apiCall('/settings');
+            if (settings) {
+                const nameEl = document.getElementById('print-school-name');
+                const mottoEl = document.getElementById('print-school-motto');
+                const contactEl = document.getElementById('print-school-contact');
+                if (nameEl) nameEl.textContent = settings.school_name || 'DOOLAL SCHOOL';
+                if (mottoEl) mottoEl.textContent = settings.school_motto || 'Excellence in Education';
+                if (contactEl) {
+                    const parts = [];
+                    if (settings.school_address) parts.push(settings.school_address);
+                    if (settings.school_phone) parts.push(`Tel: ${settings.school_phone}`);
+                    if (settings.school_email) parts.push(settings.school_email);
+                    contactEl.textContent = parts.join(' | ') || 'Official School Report';
+                }
+            }
+        } catch (_) {}
+        window.print();
+    },
+
+    /* =========================================================
        USER MANAGEMENT (P2 #6)
        ========================================================= */
     async loadUsers() {
@@ -4897,6 +5222,12 @@ const app = {
             setVal('setting-address', data.school_address);
             setVal('setting-logo-url', data.logo_url);
             setVal('setting-min-attendance', data.min_attendance_percent);
+            setVal('setting-pass-mark', data.pass_mark_percent !== undefined ? data.pass_mark_percent : 50);
+            setVal('setting-grade-a-plus', data.grade_a_plus_min !== undefined ? data.grade_a_plus_min : 90);
+            setVal('setting-grade-a', data.grade_a_min !== undefined ? data.grade_a_min : 80);
+            setVal('setting-grade-b', data.grade_b_min !== undefined ? data.grade_b_min : 70);
+            setVal('setting-grade-c', data.grade_c_min !== undefined ? data.grade_c_min : 60);
+            setVal('setting-grade-d', data.grade_d_min !== undefined ? data.grade_d_min : 50);
 
             // Populate AY dropdown
             const aySelect = document.getElementById('setting-default-ay');
@@ -4917,6 +5248,14 @@ const app = {
                         : data.default_academic_year_id;
                     aySelect.value = ayId.toString();
                 }
+                await this.onSettingAYChange();
+                if (data.default_term_id) {
+                    const tId = typeof data.default_term_id === 'object'
+                        ? (data.default_term_id._id || data.default_term_id.id || '')
+                        : data.default_term_id;
+                    const termSelect = document.getElementById('setting-default-term');
+                    if (termSelect) termSelect.value = tId.toString();
+                }
             }
 
             // Update preview
@@ -4924,6 +5263,25 @@ const app = {
         } catch (err) {
             this.showNotification('Error loading settings', true);
         }
+    },
+
+    async onSettingAYChange() {
+        const ayId = document.getElementById('setting-default-ay')?.value;
+        const termSelect = document.getElementById('setting-default-term');
+        if (!termSelect) return;
+        termSelect.innerHTML = '<option value="">Auto (Active Term)</option>';
+        if (!ayId) return;
+        try {
+            const terms = await this.apiCall(`/terms?academic_year_id=${encodeURIComponent(ayId)}`);
+            if (Array.isArray(terms)) {
+                terms.forEach(t => {
+                    const opt = document.createElement('option');
+                    opt.value = t.id || t._id;
+                    opt.textContent = `${t.name} (${t.status})`;
+                    termSelect.appendChild(opt);
+                });
+            }
+        } catch (_) {}
     },
 
     async saveSettings(e) {
@@ -4953,8 +5311,29 @@ const app = {
                 body.min_attendance_percent = Number(minAtt);
             }
 
+            const passMark = document.getElementById('setting-pass-mark')?.value;
+            if (passMark !== '' && passMark !== undefined) body.pass_mark_percent = Number(passMark);
+
+            const gaPlus = document.getElementById('setting-grade-a-plus')?.value;
+            if (gaPlus !== '' && gaPlus !== undefined) body.grade_a_plus_min = Number(gaPlus);
+
+            const ga = document.getElementById('setting-grade-a')?.value;
+            if (ga !== '' && ga !== undefined) body.grade_a_min = Number(ga);
+
+            const gb = document.getElementById('setting-grade-b')?.value;
+            if (gb !== '' && gb !== undefined) body.grade_b_min = Number(gb);
+
+            const gc = document.getElementById('setting-grade-c')?.value;
+            if (gc !== '' && gc !== undefined) body.grade_c_min = Number(gc);
+
+            const gd = document.getElementById('setting-grade-d')?.value;
+            if (gd !== '' && gd !== undefined) body.grade_d_min = Number(gd);
+
             const ayVal = document.getElementById('setting-default-ay')?.value;
             body.default_academic_year_id = ayVal || '';
+
+            const termVal = document.getElementById('setting-default-term')?.value;
+            body.default_term_id = termVal || '';
 
             const res = await fetch(`${API_URL}/settings`, {
                 method: 'PUT',
@@ -5803,23 +6182,30 @@ const app = {
     },
 
     async unlinkChildFromParent(parentId, studentId) {
-        if (!confirm('Are you sure you want to unlink this child from this parent account?')) return;
-        try {
-            const res = await fetch(`${API_URL}/admin/parents/${parentId}/children/${studentId}`, {
-                method: 'DELETE',
-                headers: { 'Authorization': `Bearer ${this.token}` }
-            });
-            const data = await res.json().catch(() => ({}));
-            if (res.ok) {
-                this.showNotification('Child unlinked successfully');
-                await this.loadParentChildrenInModal(parentId);
-                this.loadUsers();
-            } else {
-                this.showNotification(data.message || 'Failed to unlink child', true);
-            }
-        } catch (e) {
-            this.showNotification('Network error while unlinking child', true);
-        }
+        this.showConfirm(
+            'Unlink Child',
+            'Are you sure you want to unlink this child from this parent account? The parent will lose access to this student\'s records.',
+            async () => {
+                try {
+                    const res = await fetch(`${API_URL}/admin/parents/${parentId}/children/${studentId}`, {
+                        method: 'DELETE',
+                        headers: { 'Authorization': `Bearer ${this.token}` }
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok) {
+                        this.showNotification('Child unlinked successfully');
+                        await this.loadParentChildrenInModal(parentId);
+                        this.loadUsers();
+                    } else {
+                        this.showNotification(data.message || 'Failed to unlink child', true);
+                    }
+                } catch (e) {
+                    this.showNotification('Network error while unlinking child', true);
+                }
+            },
+            'btn-danger',
+            'Unlink Child'
+        );
     },
 
     /* =========================================================

@@ -1,0 +1,288 @@
+<USER_REQUEST>
+# DOOLAAL SCHOOL MANAGEMENT SYSTEM
+
+# PHASE P6 — PRODUCTION DEPLOYMENT & FINAL AUDIT
+
+You are continuing the existing DOOLAAL SCHOOL MANAGEMENT SYSTEM.
+
+Phases P0 through P5 have reportedly been implemented.
+Your task is to prepare the application for production deployment
+and perform a final security, functionality, and deployment audit.
+
+IMPORTANT:
+This project contains genuine school data.
+Preserve the existing architecture and all genuine records.
+
+Do not assume earlier implementation reports prove that every
+feature is production-ready. Inspect the actual source code,
+configuration, database models, and test results.
+
+==================================================
+
+1. INITIAL INSPECTION
+   ==================================================
+
+Inspect:
+
+* backend/server.js
+* backend/database.js
+* package.json and lockfiles
+* .env.example or equivalent configuration templates
+* .gitignore
+* Frontend HTML, JavaScript, and CSS
+* Authentication and authorization middleware
+* File upload and export functionality, if present
+* Existing tests for P0 through P5
+* Current deployment configuration and startup commands
+
+Identify the existing frontend architecture and backend entry point.
+
+Do not rebuild the application.
+
+Before making changes, provide a concise deployment plan,
+identify critical risks, and list the files likely to change.
+
+==================================================
+2. PRODUCTION SECURITY AUDIT
+============================
+
+Review:
+
+* Authentication and authorization
+* Password hashing and password handling
+* JWT signing, expiration, and verification
+* CORS configuration
+* Security headers
+* Input validation and error handling
+* Rate limiting for sensitive endpoints
+* Secrets and environment variable handling
+* Sensitive information in logs
+* CSV export authorization and formula-injection protection
+* Parent-child and teacher-assignment authorization
+* Dependency vulnerabilities where reliable tools are available
+
+Never expose passwords, JWT secrets, SMTP credentials, or database
+credentials in source code, logs, or reports.
+
+Do not print real secrets in the final report.
+
+Correct verified critical security issues without weakening
+existing authorization or regression tests.
+
+==================================================
+3. ENVIRONMENT CONFIGURATION
+============================
+
+Inspect the current environment configuration.
+
+Requirements:
+
+* Use environment variables for deployment-specific settings.
+* Validate required production environment variables at startup.
+* Fail safely when essential production configuration is missing.
+* Ensure NODE_ENV=production activates the intended production
+  security settings.
+* Keep real .env files out of version control.
+* Maintain a safe .env.example containing placeholders only.
+* Confirm that the application binds to the hosting provider's
+  assigned PORT where required.
+* Do not commit or expose secrets.
+
+Do not invent credentials or replace real credentials with
+hard-coded values.
+
+==================================================
+4. MONGODB PRODUCTION READINESS
+===============================
+
+Inspect how the backend connects to MongoDB.
+
+Requirements:
+
+* Support a deployment-provided MongoDB connection URI.
+* Preserve local development compatibility.
+* Use secure connection settings appropriate to the selected
+  database provider.
+* Handle connection failures safely.
+* Avoid logging credentials contained in the connection URI.
+* Verify required indexes and model initialization.
+* Review database access permissions and backup requirements.
+* Document how to configure the production database.
+
+CRITICAL:
+Do not drop collections.
+Do not reset the database.
+Do not delete genuine school records.
+Do not run destructive migrations.
+Do not copy the entire local database to a public server.
+Do not expose MongoDB directly to the public internet.
+
+If the application currently depends on MongoDB running only
+on the developer's laptop, explain the production limitation
+and prepare the application for a secure remote database.
+
+Do not migrate real data without an explicit migration plan,
+backup, and authorization.
+
+==================================================
+5. FRONTEND AND BACKEND DEPLOYMENT
+==================================
+
+Determine whether the frontend is served by Express or hosted
+separately.
+
+Inspect the existing deployment setup before changing it.
+
+Verify:
+
+* Correct production startup command.
+* Frontend-to-backend API URLs.
+* Static asset paths.
+* Client-side navigation and refresh behavior.
+* CORS settings when frontend and backend are on different origins.
+* Error handling when the API is unavailable.
+* Health-check endpoint, if appropriate.
+* Correct use of HTTPS at the deployment boundary.
+* No development-only configuration leaks into production.
+
+Do not assume GitHub Pages can execute a Node.js backend.
+If the project uses a separate frontend and backend, document
+the correct deployment arrangement.
+
+Do not choose a hosting provider or migrate databases without
+explaining the options and their implications.
+
+==================================================
+6. PRODUCTION DATA SAFETY
+=========================
+
+Preserve all genuine school records.
+
+Before any approved migration:
+
+* Explain the migration.
+* Verify the target database.
+* Take or verify an appropriate backup.
+* Preview affected records where possible.
+* Preserve existing identifiers and relationships.
+* Document rollback options.
+
+Do not perform destructive migrations.
+Do not use production data as disposable test fixtures.
+
+Use isolated test data for automated testing and clean up only
+the fixtures created by those tests.
+
+==================================================
+7. FULL REGRESSION TESTING
+==========================
+
+Run the applicable existing test suites from P0 through P5.
+
+Include, where available:
+
+* Authentication and security tests
+* Academic Management tests
+* School Operations tests
+* Student Portal tests
+* Teacher Portal tests
+* Notification tests
+* Parent Portal tests
+* Advanced Features tests
+
+Verify:
+
+* Role-based access
+* Student and parent data isolation
+* Teacher class/subject restrictions
+* Attendance and marks authorization
+* CSV export permissions
+* Academic year and term validation
+* Configurable grading policy
+* Existing database relationships
+* Frontend and API integration
+
+Do not weaken tests merely to achieve a passing result.
+
+Report the exact commands executed, actual pass/fail counts,
+and all tests that could not be run.
+
+Distinguish verified behavior from assumptions.
+
+==================================================
+8. DEPLOYMENT DOCUMENTATION
+===========================
+
+Prepare clear deployment instructions covering:
+
+1. Prerequisites.
+2. Environment variable configuration.
+3. Production MongoDB setup.
+4. Backend deployment.
+5. Frontend deployment.
+6. API URL configuration.
+7. HTTPS and domain configuration.
+8. Health checks and basic monitoring.
+9. Backup and recovery recommendations.
+10. Common deployment errors and troubleshooting.
+
+Provide the actual required environment variable NAMES, but
+never reveal their secret values.
+
+Do not claim deployment succeeded unless the application has
+actually been deployed and tested on the target host.
+
+==================================================
+9. STRICT BOUNDARIES
+====================
+
+Do not rebuild the project.
+Do not begin another development phase.
+Do not delete genuine data.
+Do not deploy without the necessary credentials and authorization.
+Do not expose secrets.
+Do not introduce unnecessary dependencies.
+Do not silently change production database settings.
+
+Make safe, necessary code/configuration fixes where possible.
+If an action requires a hosting account, credentials, paid service,
+or explicit authorization, explain what is required instead of
+pretending the action has been completed.
+
+==================================================
+10. FINAL REPORT
+================
+
+Deliver a final report containing:
+
+* Security findings and fixes.
+* Environment configuration readiness.
+* MongoDB production readiness.
+* Frontend/backend deployment architecture.
+* Regression test results.
+* Files changed.
+* Deployment prerequisites.
+* Database backup and recovery recommendations.
+* Known limitations and unresolved risks.
+* Exact steps required to complete deployment.
+
+Clearly classify the result as one of:
+A. Ready for deployment.
+B. Ready after specified fixes.
+C. Not ready for deployment.
+
+Do not claim the system is production-ready solely because
+automated tests pass.
+
+STOP after completing the P6 audit and deployment preparation.
+
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-10-25T17:11:41+03:00.
+
+The user's current state is as follows:
+Active Document: c:\Users\Abdikhaliq\OneDrive\Desktop\Abdikarim\DOOLAL SCHOOL SYSTEM\.env.example (LANGUAGE_UNSPECIFIED)
+Cursor is on line: 53
+Other open documents:
+- c:\Users\Abdikhaliq\OneDrive\Desktop\Abdikarim\DOOLAL SCHOOL SYSTEM\.env.example (LANGUAGE_UNSPECIFIED)
+</ADDITIONAL_METADATA>

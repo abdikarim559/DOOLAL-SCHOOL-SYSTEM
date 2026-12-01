@@ -2408,3 +2408,249 @@ button:disabled, .btn:disabled {
     color: var(--text-muted);
 }
 
+/* ============================================================
+   PHASE P5: ADVANCED FEATURES STYLES
+   - Print Layouts & Official Letterhead
+   - Analytics Widgets & Charts
+   - Export Buttons & Filter Bars
+   ============================================================ */
+
+/* Print Letterhead (Hidden on screen, visible on print) */
+.print-letterhead {
+    display: none;
+    text-align: center;
+    padding-bottom: var(--space-4);
+    margin-bottom: var(--space-4);
+    border-bottom: 2px solid #000;
+}
+
+.print-letterhead h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: #000;
+}
+
+.print-letterhead p {
+    margin: 3px 0;
+    font-size: 12px;
+    color: #333;
+}
+
+/* Print Media Query */
+@media print {
+    *, *:before, *:after {
+        background: transparent !important;
+        color: #000 !important;
+        box-shadow: none !important;
+        text-shadow: none !important;
+    }
+
+    body {
+        background: #fff !important;
+        color: #000 !important;
+        font-size: 11pt !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    /* Hide Navigation, Sidebars, Actions, and Modals */
+    #sidebar,
+    .sidebar,
+    .topbar,
+    .header,
+    .header-actions,
+    .view-header .header-actions,
+    #reports-print-btn,
+    .btn-export,
+    .btn-primary,
+    .btn-secondary,
+    .btn-danger,
+    .header-left,
+    .header-right,
+    .notification-wrapper,
+    .theme-toggle,
+    .section-card:has(#reports-type-select),
+    .section-card:has(.table-filter),
+    .modal,
+    .confirm-modal,
+    .toast-container {
+        display: none !important;
+    }
+
+    /* Expand main view content */
+    .app-layout,
+    .main-content,
+    .views-container,
+    .view-content:not(.hidden) {
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        display: block !important;
+    }
+
+    .print-letterhead {
+        display: block !important;
+    }
+
+    .section-card {
+        border: 1px solid #ccc !important;
+        border-radius: 0 !important;
+        padding: 12px !important;
+        margin-bottom: 16px !important;
+        page-break-inside: avoid;
+    }
+
+    .data-table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        font-size: 10pt !important;
+    }
+
+    .data-table th, .data-table td {
+        border: 1px solid #bbb !important;
+        padding: 6px 8px !important;
+    }
+
+    .data-table th {
+        background: #eee !important;
+        font-weight: bold !important;
+    }
+
+    .stats-grid {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 12px !important;
+    }
+
+    .stat-card {
+        border: 1px solid #ccc !important;
+        padding: 8px 12px !important;
+        flex: 1 1 120px !important;
+    }
+
+    tr {
+        page-break-inside: avoid !important;
+    }
+}
+
+/* P5 Analytics Widgets */
+.analytics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: var(--space-4);
+    margin-bottom: var(--space-5);
+}
+
+.analytics-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-lg);
+    padding: var(--space-5);
+    display: flex;
+    flex-direction: column;
+}
+
+.analytics-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: var(--space-4);
+    border-bottom: 1px solid var(--border-primary);
+    padding-bottom: var(--space-3);
+}
+
+.analytics-card-title {
+    font-size: var(--text-sm);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.analytics-bar-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+    font-size: var(--text-xs);
+}
+
+.analytics-bar-label {
+    min-width: 60px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.analytics-bar-track {
+    flex: 1;
+    height: 10px;
+    background: var(--bg-elevated);
+    border-radius: var(--radius-full);
+    overflow: hidden;
+    position: relative;
+}
+
+.analytics-bar-fill {
+    height: 100%;
+    border-radius: var(--radius-full);
+    transition: width 0.4s ease;
+}
+
+.analytics-bar-value {
+    min-width: 45px;
+    text-align: right;
+    font-weight: 700;
+    color: var(--text-secondary);
+}
+
+/* Export Buttons */
+.btn-export {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 6px 14px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-primary);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.btn-export:hover {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-focus);
+    color: var(--white);
+}
+
+.btn-export i {
+    color: #10b981;
+}
+
+/* Period Activation Badge */
+.btn-activate {
+    padding: 3px 8px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    border-radius: var(--radius-sm);
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    background: rgba(16, 185, 129, 0.1);
+    color: #10b981;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.btn-activate:hover {
+    background: rgba(16, 185, 129, 0.25);
+    border-color: #10b981;
+}
+
+

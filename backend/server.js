@@ -122,6 +122,7 @@ app.use(helmet({
         directives: {
             defaultSrc: ["'self'"],
             scriptSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net"],
+            scriptSrcAttr: ["'unsafe-inline'"],
             styleSrc: ["'self'", "'unsafe-inline'", "https://cdnjs.cloudflare.com", "https://fonts.googleapis.com"],
             fontSrc: ["'self'", "https://cdnjs.cloudflare.com", "https://fonts.gstatic.com"],
             imgSrc: ["'self'", "data:"],
@@ -274,24 +275,11 @@ if (process.env.SMTP_HOST) {
     });
 } else {
     // Development / Test email fallback
-    // In dev mode without SMTP_HOST, use an Ethereal test account or local fallback
-    logger.info('[EMAIL] No SMTP_HOST configured. Initializing development email fallback');
-    nodemailer.createTestAccount((err, account) => {
-        if (err) {
-            logger.error('[EMAIL ERROR] Failed to create test account', { category: 'smtp_test_account', error: err.message });
-            return;
-        }
-        transporter = nodemailer.createTransport({
-            host: account.smtp.host,
-            port: account.smtp.port,
-            secure: account.smtp.secure,
-            auth: {
-                user: account.user,
-                pass: account.pass
-            }
-        });
-        logger.info('[EMAIL] Development test transporter ready');
-    });
+    // No SMTP_HOST configured â€” OTPs will be logged to the console in development mode.
+    // NOTE: nodemailer v10 removed createTestAccount; we rely on the !transporter guard
+    // in sendEmailOTP to log OTPs to the console in non-production environments.
+    logger.info('[EMAIL] No SMTP_HOST configured. Development mode: OTPs will be logged to console only.');
+    // transporter intentionally left null â€” sendEmailOTP handles this gracefully.
 }
 
 /**
@@ -379,16 +367,8 @@ If you did not request this login code, please contact your school administrator
         });
 
         logger.info('[EMAIL] OTP verification email dispatched', { email, messageId: info.messageId });
-        if (nodemailer.getTestMessageUrl && info) {
-            const previewUrl = nodemailer.getTestMessageUrl(info);
-            if (previewUrl) {
-                logger.info('[DEV OTP] ==========================================');
-                logger.info(`[DEV OTP]  Email : ${email}`);
-                logger.info(`[DEV OTP]  Code  : ${otp}`);
-                logger.info(`[DEV OTP]  Preview: ${previewUrl}`);
-                logger.info('[DEV OTP] ==========================================');
-            }
-        }
+        // nodemailer v10 removed getTestMessageUrl; no preview URL is available
+        // OTP preview is only logged in development mode without SMTP (handled above)
         return { success: true, messageId: info.messageId };
     } catch(err) {
         logger.error('[EMAIL ERROR] Email send failed for recipient', { email, error: err.message, category: 'smtp_send_failure' });
@@ -402,8 +382,8 @@ If you did not request this login code, please contact your school administrator
 
 /**
  * Validates a string field.
- * @param {*}      value      — the raw value from req.body
- * @param {string} fieldName  — human-readable label for error messages
+ * @param {*}      value      â€” the raw value from req.body
+ * @param {string} fieldName  â€” human-readable label for error messages
  * @param {object} [opts]
  * @param {boolean} [opts.required=true]
  * @param {number}  [opts.maxLength=200]
@@ -502,7 +482,7 @@ function validateEmail(value) {
         return { value: null, error: 'Email is required' };
     }
     const trimmed = value.trim().toLowerCase();
-    // Basic structural check — not a strict RFC test, just catches obvious garbage
+    // Basic structural check â€” not a strict RFC test, just catches obvious garbage
     if (trimmed.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
         return { value: null, error: 'A valid email address is required' };
     }
@@ -529,7 +509,7 @@ function firstError(...results) {
 }
 
 // ---------------------------------------------------------------------------
-// Authentication middleware — verifies the JWT and attaches req.user
+// Authentication middleware â€” verifies the JWT and attaches req.user
 // ---------------------------------------------------------------------------
 const authenticateJWT = (req, res, next) => {
     const authHeader = req.headers.authorization;
@@ -555,7 +535,7 @@ const authenticateJWT = (req, res, next) => {
         return res.sendStatus(401);
     }
 
-    // SECURITY: lock to HS256 — prevents alg:none / RS256 confusion attacks
+    // SECURITY: lock to HS256 â€” prevents alg:none / RS256 confusion attacks
     jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }, (err, user) => {
         if (err) {
             const reason = err.name === 'TokenExpiredError' ? 'expired token' : 'invalid token';
@@ -575,7 +555,7 @@ const authenticateJWT = (req, res, next) => {
 };
 
 // ---------------------------------------------------------------------------
-// RBAC middleware factory — call after authenticateJWT
+// RBAC middleware factory â€” call after authenticateJWT
 // Usage: authorizeRoles('admin', 'teacher')
 // Returns 403 if req.user.role is not in the allowed list.
 // ---------------------------------------------------------------------------
@@ -715,15 +695,15 @@ const authorizeRoles = (...roles) => (req, res, next) => {
 
 // 1. Request OTP
 // SECURITY: Only pre-registered users (admin-provisioned) may log in.
-// Unknown emails are rejected — automatic self-registration is disabled.
+// Unknown emails are rejected â€” automatic self-registration is disabled.
 app.post('/api/send-otp', otpSendLimiter, otpSendEmailLimiter, async (req, res) => {
     try {
-        // Validate + normalise email — only accept this field, ignore everything else
+        // Validate + normalise email â€” only accept this field, ignore everything else
         const emailResult = validateEmail(req.body.email);
         if (emailResult.error) return res.status(400).json({ message: emailResult.error });
         const email = emailResult.value;
 
-        // SECURITY: explicitly select otp+otpExpires — they are hidden by default (select:false)
+        // SECURITY: explicitly select otp+otpExpires â€” they are hidden by default (select:false)
         const user = await User.findOne({ email }).select('+otp +otpExpires');
         if (!user) {
             logger.warn('OTP request for unregistered email', { requestId: req.requestId, status: 403 });
@@ -778,7 +758,7 @@ app.post('/api/send-otp', otpSendLimiter, otpSendEmailLimiter, async (req, res) 
 // 2. Verify OTP
 app.post('/api/verify-otp', otpVerifyLimiter, otpVerifyEmailLimiter, async (req, res) => {
     try {
-        // Accept only email and otp — strip everything else
+        // Accept only email and otp â€” strip everything else
         const emailResult = validateEmail(req.body.email);
         if (emailResult.error) return res.status(400).json({ message: emailResult.error });
         const email = emailResult.value;
@@ -789,7 +769,7 @@ app.post('/api/verify-otp', otpVerifyLimiter, otpVerifyEmailLimiter, async (req,
         }
         const otp = otpRaw.trim();
 
-        // SECURITY: explicitly select otp+otpExpires — they are hidden by default (select:false)
+        // SECURITY: explicitly select otp+otpExpires â€” they are hidden by default (select:false)
         const user = await User.findOne({ email }).select('+otp +otpExpires');
         if (!user) {
             logger.warn('OTP verification failed: no user found', { requestId: req.requestId, status: 401 });
@@ -817,7 +797,7 @@ app.post('/api/verify-otp', otpVerifyLimiter, otpVerifyEmailLimiter, async (req,
         }
 
         if (bcrypt.compareSync(otp, user.otp)) {
-            // Valid OTP — role comes from the trusted server-side DB record, not from the request
+            // Valid OTP â€” role comes from the trusted server-side DB record, not from the request
             user.otp = undefined;
             user.otpExpires = undefined;
             await user.save();
@@ -1703,7 +1683,27 @@ app.get('/api/students', authenticateJWT, authorizeRoles('admin', 'teacher', 'st
             return res.json([obj]);
         }
 
-        const students = await Student.find();
+        const query = {};
+        if (req.query.search && typeof req.query.search === 'string') {
+            const safeSearch = escapeRegex(req.query.search.trim().slice(0, 100));
+            if (safeSearch) {
+                const sRegex = new RegExp(safeSearch, 'i');
+                query.$or = [{ full_name: sRegex }, { id_number: sRegex }, { contact: sRegex }];
+            }
+        }
+        if (req.query.class_name && typeof req.query.class_name === 'string') {
+            query.class_name = req.query.class_name.trim();
+        }
+        if (req.query.class_id) {
+            const cidR = validateObjectId(req.query.class_id, 'Class ID');
+            if (cidR.error) return res.status(400).json({ message: cidR.error });
+            query.class_id = cidR.value;
+        }
+        if (req.query.gender && ['Male', 'Female'].includes(req.query.gender)) {
+            query.gender = req.query.gender;
+        }
+
+        const students = await Student.find(query);
         res.json(students.map(s => {
             const obj = s.toObject();
             obj.id = obj._id.toString();
@@ -1715,7 +1715,7 @@ app.get('/api/students', authenticateJWT, authorizeRoles('admin', 'teacher', 'st
 });
 
 // WRITE: admin only
-// MASS ASSIGNMENT PROTECTION: explicit field allowlist — only these 5 fields are accepted
+// MASS ASSIGNMENT PROTECTION: explicit field allowlist â€” only these 5 fields are accepted
 app.post('/api/students', authenticateJWT, authorizeRoles('admin'), async (req, res) => {
     try {
         const fullNameR  = validateString(req.body.full_name,  'Full name',  { maxLength: 150 });
@@ -1754,7 +1754,7 @@ app.post('/api/students', authenticateJWT, authorizeRoles('admin'), async (req, 
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'A student with this ID number already exists.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -1808,7 +1808,7 @@ app.put('/api/students/:id', authenticateJWT, authorizeRoles('admin'), async (re
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'A student with this ID number already exists.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -1832,7 +1832,7 @@ app.delete('/api/students/:id', authenticateJWT, authorizeRoles('admin'), async 
         await Student.findByIdAndDelete(idR.value);
         res.json({ deleted: 1 });
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -1843,7 +1843,19 @@ app.delete('/api/students/:id', authenticateJWT, authorizeRoles('admin'), async 
 // READ: admin, teacher, student
 app.get('/api/teachers', authenticateJWT, authorizeRoles('admin', 'teacher', 'student'), async (req, res) => {
     try {
-        const teachers = await Teacher.find();
+        const query = {};
+        if (req.query.search && typeof req.query.search === 'string') {
+            const safeSearch = escapeRegex(req.query.search.trim().slice(0, 100));
+            if (safeSearch) {
+                const sRegex = new RegExp(safeSearch, 'i');
+                query.$or = [{ name: sRegex }, { subject: sRegex }, { phone: sRegex }];
+            }
+        }
+        if (req.query.subject && typeof req.query.subject === 'string') {
+            query.subject = req.query.subject.trim();
+        }
+
+        const teachers = await Teacher.find(query);
         res.json(teachers.map(t => {
             const obj = t.toObject();
             obj.id = obj._id.toString();
@@ -1855,7 +1867,7 @@ app.get('/api/teachers', authenticateJWT, authorizeRoles('admin', 'teacher', 'st
 });
 
 // WRITE: admin only
-// MASS ASSIGNMENT PROTECTION: explicit field allowlist — only name, subject, phone accepted
+// MASS ASSIGNMENT PROTECTION: explicit field allowlist â€” only name, subject, phone accepted
 app.post('/api/teachers', authenticateJWT, authorizeRoles('admin'), async (req, res) => {
     try {
         const nameR    = validateString(req.body.name,    'Name',    { maxLength: 150 });
@@ -1873,7 +1885,7 @@ app.post('/api/teachers', authenticateJWT, authorizeRoles('admin'), async (req, 
         });
         res.json({ id: teacher._id });
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -1902,7 +1914,7 @@ app.put('/api/teachers/:id', authenticateJWT, authorizeRoles('admin'), async (re
         });
         res.json({ updated: 1 });
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -1924,7 +1936,7 @@ app.delete('/api/teachers/:id', authenticateJWT, authorizeRoles('admin'), async 
         await Teacher.findByIdAndDelete(idR.value);
         res.json({ deleted: 1 });
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -1954,7 +1966,7 @@ app.post('/api/classes', authenticateJWT, authorizeRoles('admin'), async (req, r
         const nameR = validateString(req.body.name, 'Class name', { maxLength: 100 });
         if (nameR.error) return res.status(400).json({ message: nameR.error });
 
-        // teacher_id is optional — validate only when provided and non-empty
+        // teacher_id is optional â€” validate only when provided and non-empty
         let teacherIdValue = null;
         const rawTeacherId = req.body.teacher_id;
         if (rawTeacherId && rawTeacherId !== '') {
@@ -1975,7 +1987,7 @@ app.post('/api/classes', authenticateJWT, authorizeRoles('admin'), async (req, r
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'A class with this name already exists.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -1992,7 +2004,7 @@ app.put('/api/classes/:id', authenticateJWT, authorizeRoles('admin'), async (req
         const existingClass = await Class.findById(idR.value);
         if (!existingClass) return res.status(404).json({ message: 'Class not found' });
 
-        // teacher_id is optional — validate only when provided and non-empty
+        // teacher_id is optional â€” validate only when provided and non-empty
         let teacherIdValue = null;
         const rawTeacherId = req.body.teacher_id;
         if (rawTeacherId !== undefined && rawTeacherId !== null && rawTeacherId !== '') {
@@ -2013,7 +2025,7 @@ app.put('/api/classes/:id', authenticateJWT, authorizeRoles('admin'), async (req
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'A class with this name already exists.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -2037,7 +2049,7 @@ app.delete('/api/classes/:id', authenticateJWT, authorizeRoles('admin'), async (
         await Class.findByIdAndDelete(idR.value);
         res.json({ deleted: 1 });
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -2049,7 +2061,7 @@ app.delete('/api/classes/:id', authenticateJWT, authorizeRoles('admin'), async (
 // Supports optional filters: date, class_id, class_name
 app.get('/api/attendance', authenticateJWT, authorizeRoles('admin', 'teacher'), async (req, res) => {
     try {
-        // Validate and sanitise the date query param — default to today if absent
+        // Validate and sanitise the date query param â€” default to today if absent
         let date;
         if (req.query.date) {
             const dateR = validateDateString(req.query.date, 'date');
@@ -2489,7 +2501,7 @@ app.post('/api/academic-years', authenticateJWT, authorizeRoles('admin'), async 
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'An academic year with this name already exists.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -2542,7 +2554,7 @@ app.put('/api/academic-years/:id', authenticateJWT, authorizeRoles('admin'), asy
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'An academic year with this name already exists.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -2574,7 +2586,37 @@ app.delete('/api/academic-years/:id', authenticateJWT, authorizeRoles('admin'), 
         await AcademicYear.findByIdAndDelete(idR.value);
         res.json({ deleted: 1 });
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
+    }
+});
+
+// ACTIVATE: admin only (P5)
+app.patch('/api/academic-years/:id/activate', authenticateJWT, authorizeRoles('admin'), async (req, res) => {
+    try {
+        const idR = validateObjectId(req.params.id, 'Academic Year ID');
+        if (idR.error) return res.status(400).json({ message: idR.error });
+
+        const year = await AcademicYear.findById(idR.value);
+        if (!year) return res.status(404).json({ message: 'Academic year not found' });
+
+        year.status = 'active';
+        await year.save();
+
+        let setting = await Setting.findOne();
+        if (!setting) setting = await Setting.create({});
+        setting.default_academic_year_id = year._id;
+        await setting.save();
+
+        res.json({
+            message: 'Academic year activated successfully',
+            academic_year: {
+                id: year._id.toString(),
+                name: year.name,
+                status: year.status
+            }
+        });
+    } catch (err) {
+        res.status(500).json({ error: 'An internal error occurred' });
     }
 });
 
@@ -2668,7 +2710,7 @@ app.post('/api/terms', authenticateJWT, authorizeRoles('admin'), async (req, res
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'A term with this name already exists in this academic year.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -2723,7 +2765,7 @@ app.put('/api/terms/:id', authenticateJWT, authorizeRoles('admin'), async (req, 
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'A term with this name already exists in this academic year.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -2747,7 +2789,79 @@ app.delete('/api/terms/:id', authenticateJWT, authorizeRoles('admin'), async (re
         await Term.findByIdAndDelete(idR.value);
         res.json({ deleted: 1 });
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
+    }
+});
+
+// ACTIVATE: admin only (P5)
+app.patch('/api/terms/:id/activate', authenticateJWT, authorizeRoles('admin'), async (req, res) => {
+    try {
+        const idR = validateObjectId(req.params.id, 'Term ID');
+        if (idR.error) return res.status(400).json({ message: idR.error });
+
+        const term = await Term.findById(idR.value).populate('academic_year_id', 'name status');
+        if (!term) return res.status(404).json({ message: 'Term not found' });
+
+        term.status = 'active';
+        await term.save();
+
+        let setting = await Setting.findOne();
+        if (!setting) setting = await Setting.create({});
+        setting.default_term_id = term._id;
+        if (term.academic_year_id) {
+            setting.default_academic_year_id = term.academic_year_id._id;
+        }
+        await setting.save();
+
+        res.json({
+            message: 'Term activated successfully',
+            term: {
+                id: term._id.toString(),
+                name: term.name,
+                status: term.status,
+                academic_year_id: term.academic_year_id ? term.academic_year_id._id.toString() : null
+            }
+        });
+    } catch (err) {
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// GET ACTIVE ACADEMIC PERIOD: all authenticated roles (P5)
+app.get('/api/academic-periods/active', authenticateJWT, async (req, res) => {
+    try {
+        const setting = await Setting.findOne()
+            .populate('default_academic_year_id', '_id name status start_date end_date')
+            .populate('default_term_id', '_id name status start_date end_date');
+
+        let activeAY = setting ? setting.default_academic_year_id : null;
+        let activeTerm = setting ? setting.default_term_id : null;
+
+        if (!activeAY) {
+            activeAY = await AcademicYear.findOne({ status: 'active' }).sort({ createdAt: -1 });
+        }
+        if (!activeTerm && activeAY) {
+            activeTerm = await Term.findOne({ academic_year_id: activeAY._id, status: 'active' }).sort({ createdAt: -1 });
+        }
+
+        res.json({
+            academic_year: activeAY ? {
+                id: activeAY._id.toString(),
+                name: activeAY.name,
+                status: activeAY.status,
+                start_date: activeAY.start_date,
+                end_date: activeAY.end_date
+            } : null,
+            term: activeTerm ? {
+                id: activeTerm._id.toString(),
+                name: activeTerm.name,
+                status: activeTerm.status,
+                start_date: activeTerm.start_date,
+                end_date: activeTerm.end_date
+            } : null
+        });
+    } catch (err) {
+        res.status(500).json({ error: 'An internal error occurred' });
     }
 });
 
@@ -2816,7 +2930,7 @@ app.post('/api/subjects', authenticateJWT, authorizeRoles('admin'), async (req, 
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'A subject with this code already exists.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -2854,7 +2968,7 @@ app.put('/api/subjects/:id', authenticateJWT, authorizeRoles('admin'), async (re
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'A subject with this code already exists.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -2878,7 +2992,7 @@ app.delete('/api/subjects/:id', authenticateJWT, authorizeRoles('admin'), async 
         await Subject.findByIdAndDelete(idR.value);
         res.json({ deleted: 1 });
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -3010,7 +3124,7 @@ app.post('/api/class-subjects', authenticateJWT, authorizeRoles('admin'), async 
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'This subject is already assigned to this class for this academic year.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -3076,7 +3190,7 @@ app.put('/api/class-subjects/:id', authenticateJWT, authorizeRoles('admin'), asy
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'This subject is already assigned to this class for this academic year.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -3092,7 +3206,7 @@ app.delete('/api/class-subjects/:id', authenticateJWT, authorizeRoles('admin'), 
         await ClassSubject.findByIdAndDelete(idR.value);
         res.json({ deleted: 1 });
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -3143,6 +3257,13 @@ app.get('/api/exams', authenticateJWT, authorizeRoles('admin', 'teacher', 'stude
             const typeR = validateEnum(req.query.type, 'Exam type', VALID_EXAM_TYPES);
             if (typeR.error) return res.status(400).json({ message: typeR.error });
             query.type = typeR.value;
+        }
+
+        if (req.query.search && typeof req.query.search === 'string') {
+            const safeSearch = escapeRegex(req.query.search.trim().slice(0, 100));
+            if (safeSearch) {
+                query.name = new RegExp(safeSearch, 'i');
+            }
         }
 
         const exams = await Exam.find(query)
@@ -3272,7 +3393,7 @@ app.post('/api/exams', authenticateJWT, authorizeRoles('admin'), async (req, res
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'An exam with this name already exists for this class, subject, and term.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -3380,7 +3501,7 @@ app.put('/api/exams/:id', authenticateJWT, authorizeRoles('admin'), async (req, 
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'An exam with this name already exists for this class, subject, and term.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -3400,7 +3521,7 @@ app.delete('/api/exams/:id', authenticateJWT, authorizeRoles('admin'), async (re
         await Exam.findByIdAndDelete(idR.value);
         res.json({ deleted: 1 });
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -3450,6 +3571,18 @@ app.get('/api/marks', authenticateJWT, authorizeRoles('admin', 'teacher', 'stude
             const sR = validateObjectId(req.query.subject_id, 'Subject ID');
             if (sR.error) return res.status(400).json({ message: sR.error });
             marks = marks.filter(m => m.exam_id && m.exam_id.subject_id && m.exam_id.subject_id._id.toString() === sR.value);
+        }
+
+        if (req.query.academic_year_id) {
+            const ayR = validateObjectId(req.query.academic_year_id, 'Academic Year ID');
+            if (ayR.error) return res.status(400).json({ message: ayR.error });
+            marks = marks.filter(m => m.exam_id && m.exam_id.academic_year_id && m.exam_id.academic_year_id._id.toString() === ayR.value);
+        }
+
+        if (req.query.term_id) {
+            const tR = validateObjectId(req.query.term_id, 'Term ID');
+            if (tR.error) return res.status(400).json({ message: tR.error });
+            marks = marks.filter(m => m.exam_id && m.exam_id.term_id && m.exam_id.term_id._id.toString() === tR.value);
         }
 
         res.json(marks.map(m => {
@@ -3590,7 +3723,7 @@ app.post('/api/marks', authenticateJWT, authorizeRoles('admin', 'teacher'), asyn
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'This student already has marks recorded for this exam.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -3681,7 +3814,7 @@ app.put('/api/marks/:id', authenticateJWT, authorizeRoles('admin', 'teacher'), a
         if (err.code === 11000) {
             return res.status(409).json({ success: false, message: 'This student already has marks recorded for this exam.' });
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -3697,7 +3830,7 @@ app.delete('/api/marks/:id', authenticateJWT, authorizeRoles('admin'), async (re
         await Mark.findByIdAndDelete(idR.value);
         res.json({ deleted: 1 });
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -3709,32 +3842,57 @@ app.delete('/api/marks/:id', authenticateJWT, authorizeRoles('admin'), async (re
 /**
  * Centralized Grading Scale Helper (P2 #4)
  * Scale:
- *  90 – 100  : A+
- *  80 – 89.99: A
- *  70 – 79.99: B
- *  60 – 69.99: C
- *  50 – 59.99: D
- *   0 – 49.99: F
+ *  90 â€“ 100  : A+
+ *  80 â€“ 89.99: A
+ *  70 â€“ 79.99: B
+ *  60 â€“ 69.99: C
+ *  50 â€“ 59.99: D
+ *   0 â€“ 49.99: F
  *
  *  Pass: percentage >= 50
  *  Fail: percentage < 50
  */
-function calculateGrade(percentage) {
+function calculateGrade(percentage, gradingConfig = null) {
     if (typeof percentage !== 'number' || isNaN(percentage) || percentage < 0) {
         return { grade: 'N/A', status: 'N/A', is_pass: false };
     }
     const pct = Math.round(percentage * 100) / 100;
+
+    const aPlus = (gradingConfig && typeof gradingConfig.grade_a_plus_min === 'number') ? gradingConfig.grade_a_plus_min : 90;
+    const a     = (gradingConfig && typeof gradingConfig.grade_a_min === 'number')      ? gradingConfig.grade_a_min : 80;
+    const b     = (gradingConfig && typeof gradingConfig.grade_b_min === 'number')      ? gradingConfig.grade_b_min : 70;
+    const c     = (gradingConfig && typeof gradingConfig.grade_c_min === 'number')      ? gradingConfig.grade_c_min : 60;
+    const d     = (gradingConfig && typeof gradingConfig.grade_d_min === 'number')      ? gradingConfig.grade_d_min : 50;
+    const passThreshold = (gradingConfig && typeof gradingConfig.pass_mark_percent === 'number') ? gradingConfig.pass_mark_percent : 50;
+
     let grade = 'F';
-    if (pct >= 90) grade = 'A+';
-    else if (pct >= 80) grade = 'A';
-    else if (pct >= 70) grade = 'B';
-    else if (pct >= 60) grade = 'C';
-    else if (pct >= 50) grade = 'D';
+    if (pct >= aPlus) grade = 'A+';
+    else if (pct >= a) grade = 'A';
+    else if (pct >= b) grade = 'B';
+    else if (pct >= c) grade = 'C';
+    else if (pct >= d) grade = 'D';
     else grade = 'F';
 
-    const is_pass = pct >= 50;
+    const is_pass = pct >= passThreshold;
     const status = is_pass ? 'Pass' : 'Fail';
     return { grade, status, is_pass };
+}
+
+/**
+ * P5: Sanitizes values for CSV export to prevent Formula Injection (CSV Injection).
+ * Prefix dangerous leading characters (=, +, -, @, tab, cr) with a single quote.
+ */
+function sanitizeCsvValue(val) {
+    if (val === null || val === undefined) return '""';
+    let str = String(val);
+    if (/^[=+\-@\t\r]/.test(str)) {
+        str = "'" + str;
+    }
+    return '"' + str.replace(/"/g, '""') + '"';
+}
+
+function buildCsvRow(values) {
+    return values.map(sanitizeCsvValue).join(',');
 }
 
 /**
@@ -4516,7 +4674,7 @@ app.get('/api/results/student/:studentId/term/:termId', authenticateJWT, authori
 
 // ===========================================================================
 // REPORTS MANAGEMENT APIs (P2 #5)
-// Dynamically derived from Marks and Results — NO persistent collection.
+// Dynamically derived from Marks and Results â€” NO persistent collection.
 // Source of truth: Mark model.
 // Grading logic reused from calculateGrade() and calculatePercentage().
 // ===========================================================================
@@ -5219,6 +5377,595 @@ app.get('/api/reports/exam/:examId', authenticateJWT, authorizeRoles('admin', 't
             students: studentRows
         });
     } catch (err) {
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// ===========================================================================
+// P5: ADVANCED REPORTS, ANALYTICS & EXPORTS
+// ===========================================================================
+
+// Helper: resolve teacher assigned classes
+async function getTeacherAssignedClassIds(teacherUserId) {
+    const user = await User.findById(teacherUserId);
+    if (!user || !user.teacher_id) return [];
+    const directClasses = await Class.find({ teacher_id: user.teacher_id }).select('_id');
+    const csClasses = await ClassSubject.find({ teacher_id: user.teacher_id }).select('class_id');
+    const ids = new Set([
+        ...directClasses.map(c => c._id.toString()),
+        ...csClasses.map(cs => cs.class_id.toString())
+    ]);
+    return Array.from(ids);
+}
+
+// 1. ADVANCED ANALYTICS & ADMIN SUMMARY
+// GET /api/analytics/admin-summary
+// RBAC: Admin & Teacher only. Students and Parents get 403.
+app.get('/api/analytics/admin-summary', authenticateJWT, authorizeRoles('admin', 'teacher'), async (req, res) => {
+    try {
+        let allowedClassIds = null;
+        if (req.user.role === 'teacher') {
+            const assignedIds = await getTeacherAssignedClassIds(req.user.id);
+            if (req.query.class_id) {
+                const cidR = validateObjectId(req.query.class_id, 'Class ID');
+                if (cidR.error) return res.status(400).json({ message: cidR.error });
+                if (!assignedIds.includes(cidR.value)) {
+                    return res.status(403).json({ message: 'Access denied. You may only view analytics for your assigned classes.' });
+                }
+                allowedClassIds = [cidR.value];
+            } else {
+                allowedClassIds = assignedIds;
+            }
+        } else if (req.query.class_id) {
+            const cidR = validateObjectId(req.query.class_id, 'Class ID');
+            if (cidR.error) return res.status(400).json({ message: cidR.error });
+            allowedClassIds = [cidR.value];
+        }
+
+        // 1. Enrollment stats
+        let classQuery = {};
+        if (allowedClassIds) {
+            classQuery._id = { $in: allowedClassIds };
+        }
+        const classes = await Class.find(classQuery).sort({ name: 1 });
+        const totalClasses = await Class.countDocuments();
+        const totalTeachers = await Teacher.countDocuments();
+        const totalStudents = await Student.countDocuments();
+
+        const classBreakdown = [];
+        let maleTotal = 0;
+        let femaleTotal = 0;
+
+        for (const cls of classes) {
+            const sCount = await Student.countDocuments({ class_name: cls.name });
+            const mCount = await Student.countDocuments({ class_name: cls.name, gender: 'Male' });
+            const fCount = await Student.countDocuments({ class_name: cls.name, gender: 'Female' });
+            maleTotal += mCount;
+            femaleTotal += fCount;
+            classBreakdown.push({
+                class_id: cls._id.toString(),
+                class_name: cls.name,
+                student_count: sCount,
+                male_count: mCount,
+                female_count: fCount
+            });
+        }
+
+        // 2. Attendance Summary
+        let targetStudentsQuery = {};
+        if (allowedClassIds && classes.length > 0) {
+            targetStudentsQuery.class_name = { $in: classes.map(c => c.name) };
+        }
+        const targetStudents = await Student.find(targetStudentsQuery).select('_id class_name');
+        const targetStudentIds = targetStudents.map(s => s._id);
+
+        const attFilter = { student_id: { $in: targetStudentIds } };
+        if (req.query.start_date || req.query.end_date) {
+            attFilter.date = {};
+            if (req.query.start_date) {
+                const sR = validateDateString(req.query.start_date, 'Start Date');
+                if (sR.error) return res.status(400).json({ message: sR.error });
+                attFilter.date.$gte = sR.value;
+            }
+            if (req.query.end_date) {
+                const eR = validateDateString(req.query.end_date, 'End Date');
+                if (eR.error) return res.status(400).json({ message: eR.error });
+                attFilter.date.$lte = eR.value;
+            }
+        }
+
+        const attendanceRecords = await Attendance.find(attFilter);
+        const attTotal = attendanceRecords.length;
+        const attPresent = attendanceRecords.filter(a => a.status === 'Present').length;
+        const attLate = attendanceRecords.filter(a => a.status === 'Late').length;
+        const attAbsent = attendanceRecords.filter(a => a.status === 'Absent').length;
+        const attExcused = attendanceRecords.filter(a => a.status === 'Excused').length;
+        const overallAttRate = attTotal > 0 ? Number((((attPresent + attLate) / attTotal) * 100).toFixed(2)) : 0;
+
+        // Class-by-class attendance breakdown
+        const classAttMap = new Map();
+        for (const cls of classes) {
+            classAttMap.set(cls.name, {
+                class_id: cls._id.toString(),
+                class_name: cls.name,
+                total: 0,
+                present: 0,
+                late: 0,
+                absent: 0,
+                excused: 0
+            });
+        }
+
+        const studentClassMap = new Map(targetStudents.map(s => [s._id.toString(), s.class_name]));
+        for (const att of attendanceRecords) {
+            const cName = studentClassMap.get(att.student_id.toString());
+            if (cName && classAttMap.has(cName)) {
+                const item = classAttMap.get(cName);
+                item.total++;
+                if (att.status === 'Present') item.present++;
+                else if (att.status === 'Late') item.late++;
+                else if (att.status === 'Absent') item.absent++;
+                else if (att.status === 'Excused') item.excused++;
+            }
+        }
+
+        const classAttendanceBreakdown = Array.from(classAttMap.values()).map(c => {
+            const rate = c.total > 0 ? Number((((c.present + c.late) / c.total) * 100).toFixed(2)) : 0;
+            return {
+                ...c,
+                attendance_rate: rate
+            };
+        });
+
+        // 3. Examination & Academic Performance
+        const examQuery = {};
+        if (req.query.academic_year_id) {
+            const ayR = validateObjectId(req.query.academic_year_id, 'Academic Year ID');
+            if (ayR.error) return res.status(400).json({ message: ayR.error });
+            examQuery.academic_year_id = ayR.value;
+        }
+        if (req.query.term_id) {
+            const tR = validateObjectId(req.query.term_id, 'Term ID');
+            if (tR.error) return res.status(400).json({ message: tR.error });
+            examQuery.term_id = tR.value;
+        }
+        if (allowedClassIds) {
+            examQuery.class_id = { $in: allowedClassIds };
+        }
+
+        const matchingExams = await Exam.find(examQuery)
+            .populate('subject_id', 'name code')
+            .populate('class_id', 'name');
+
+        const examIds = matchingExams.map(e => e._id);
+        const marks = await Mark.find({ exam_id: { $in: examIds } })
+            .populate({
+                path: 'exam_id',
+                select: 'total_marks class_id subject_id'
+            });
+
+        // School grading config
+        const setting = await Setting.findOne();
+        const passMarkPercent = setting && typeof setting.pass_mark_percent === 'number' ? setting.pass_mark_percent : 50;
+
+        let passCount = 0;
+        let failCount = 0;
+        let sumPct = 0;
+        const gradeDist = { 'A+': 0, 'A': 0, 'B': 0, 'C': 0, 'D': 0, 'F': 0 };
+
+        const subjectStatsMap = new Map();
+        const classStatsMap = new Map();
+
+        for (const m of marks) {
+            if (!m.exam_id) continue;
+            const tMarks = m.exam_id.total_marks || 0;
+            if (tMarks <= 0) continue;
+
+            const pct = calculatePercentage(m.marks_obtained, tMarks);
+            sumPct += pct;
+
+            const { grade, is_pass } = calculateGrade(pct, setting);
+            if (is_pass) passCount++;
+            else failCount++;
+
+            if (gradeDist[grade] !== undefined) {
+                gradeDist[grade]++;
+            }
+
+            // Subject performance tracking
+            const subId = m.exam_id.subject_id ? m.exam_id.subject_id.toString() : 'unknown';
+            if (!subjectStatsMap.has(subId)) {
+                const subObj = matchingExams.find(e => e._id.toString() === m.exam_id._id.toString())?.subject_id;
+                subjectStatsMap.set(subId, {
+                    subject_id: subId,
+                    subject_name: subObj ? subObj.name : 'Unknown Subject',
+                    subject_code: subObj ? subObj.code : '',
+                    count: 0,
+                    sum_pct: 0,
+                    pass: 0,
+                    fail: 0
+                });
+            }
+            const sStat = subjectStatsMap.get(subId);
+            sStat.count++;
+            sStat.sum_pct += pct;
+            if (is_pass) sStat.pass++;
+            else sStat.fail++;
+
+            // Class performance tracking
+            const cId = m.exam_id.class_id ? m.exam_id.class_id.toString() : 'unknown';
+            if (!classStatsMap.has(cId)) {
+                const cObj = matchingExams.find(e => e._id.toString() === m.exam_id._id.toString())?.class_id;
+                classStatsMap.set(cId, {
+                    class_id: cId,
+                    class_name: cObj ? cObj.name : 'Unknown Class',
+                    count: 0,
+                    sum_pct: 0,
+                    pass: 0,
+                    fail: 0
+                });
+            }
+            const cStat = classStatsMap.get(cId);
+            cStat.count++;
+            cStat.sum_pct += pct;
+            if (is_pass) cStat.pass++;
+            else cStat.fail++;
+        }
+
+        const totalMarksCount = marks.length;
+        const avgScore = totalMarksCount > 0 ? Number((sumPct / totalMarksCount).toFixed(2)) : 0;
+        const overallPassRate = totalMarksCount > 0 ? Number(((passCount / totalMarksCount) * 100).toFixed(2)) : 0;
+
+        const subjectPerformance = Array.from(subjectStatsMap.values()).map(s => ({
+            subject_id: s.subject_id,
+            subject_name: s.subject_name,
+            subject_code: s.subject_code,
+            marks_count: s.count,
+            average_percentage: s.count > 0 ? Number((s.sum_pct / s.count).toFixed(2)) : 0,
+            pass_count: s.pass,
+            fail_count: s.fail,
+            pass_rate: s.count > 0 ? Number(((s.pass / s.count) * 100).toFixed(2)) : 0
+        }));
+
+        const classPerformance = Array.from(classStatsMap.values()).map(c => ({
+            class_id: c.class_id,
+            class_name: c.class_name,
+            marks_count: c.count,
+            average_percentage: c.count > 0 ? Number((c.sum_pct / c.count).toFixed(2)) : 0,
+            pass_count: c.pass,
+            fail_count: c.fail,
+            pass_rate: c.count > 0 ? Number(((c.pass / c.count) * 100).toFixed(2)) : 0
+        }));
+
+        // 4. Active Period info
+        let activeAY = null;
+        let activeTerm = null;
+        if (setting && setting.default_academic_year_id) {
+            const ayDoc = await AcademicYear.findById(setting.default_academic_year_id).select('_id name status');
+            if (ayDoc) activeAY = { id: ayDoc._id.toString(), name: ayDoc.name, status: ayDoc.status };
+        }
+        if (setting && setting.default_term_id) {
+            const tDoc = await Term.findById(setting.default_term_id).select('_id name status');
+            if (tDoc) activeTerm = { id: tDoc._id.toString(), name: tDoc.name, status: tDoc.status };
+        }
+
+        res.json({
+            enrollment: {
+                total_students: totalStudents,
+                total_teachers: totalTeachers,
+                total_classes: totalClasses,
+                gender_distribution: {
+                    male: maleTotal,
+                    female: femaleTotal
+                },
+                class_breakdown: classBreakdown
+            },
+            attendance_summary: {
+                total_records: attTotal,
+                present_count: attPresent,
+                late_count: attLate,
+                absent_count: attAbsent,
+                excused_count: attExcused,
+                attendance_rate: overallAttRate,
+                class_attendance: classAttendanceBreakdown
+            },
+            examination_performance: {
+                total_marks_records: totalMarksCount,
+                average_score: avgScore,
+                passed_count: passCount,
+                failed_count: failCount,
+                overall_pass_rate: overallPassRate,
+                pass_mark_threshold: passMarkPercent,
+                grade_distribution: gradeDist,
+                subject_performance: subjectPerformance,
+                class_performance: classPerformance
+            },
+            active_period: {
+                academic_year: activeAY,
+                term: activeTerm
+            }
+        });
+    } catch (err) {
+        logger.error('Error generating analytics summary', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// 2. CSV EXPORT: STUDENT REPORT
+// GET /api/reports/export/student/:studentId/csv
+// RBAC: Admin & Teacher full; Student (own record); Parent (linked child). IDOR protected.
+app.get('/api/reports/export/student/:studentId/csv', authenticateJWT, authorizeRoles('admin', 'teacher', 'student', 'parent'), async (req, res) => {
+    try {
+        const sR = validateObjectId(req.params.studentId, 'Student ID');
+        if (sR.error) return res.status(400).json({ message: sR.error });
+
+        const access = await checkStudentResultAccess(req, sR.value);
+        if (!access.allowed) {
+            return res.status(access.status).json({ message: access.message });
+        }
+
+        const student = await Student.findById(sR.value);
+        if (!student) return res.status(404).json({ message: 'Student not found' });
+
+        const query = { student_id: sR.value };
+        const marks = await Mark.find(query)
+            .populate({
+                path: 'exam_id',
+                select: 'name type total_marks exam_date class_id subject_id academic_year_id term_id',
+                populate: [
+                    { path: 'class_id', select: 'name' },
+                    { path: 'subject_id', select: 'name code' },
+                    { path: 'academic_year_id', select: 'name' },
+                    { path: 'term_id', select: 'name' }
+                ]
+            })
+            .sort({ createdAt: 1 });
+
+        let filteredMarks = marks.filter(m => m.exam_id);
+        if (req.query.academic_year_id) {
+            filteredMarks = filteredMarks.filter(m => m.exam_id.academic_year_id && m.exam_id.academic_year_id._id.toString() === req.query.academic_year_id);
+        }
+        if (req.query.term_id) {
+            filteredMarks = filteredMarks.filter(m => m.exam_id.term_id && m.exam_id.term_id._id.toString() === req.query.term_id);
+        }
+
+        const setting = await Setting.findOne();
+
+        const headers = ['Student ID', 'Full Name', 'Class', 'Academic Year', 'Term', 'Subject Name', 'Subject Code', 'Exam Name', 'Exam Type', 'Marks Obtained', 'Total Marks', 'Percentage', 'Grade', 'Status', 'Remarks'];
+        const rows = [buildCsvRow(headers)];
+
+        for (const m of filteredMarks) {
+            const sub = m.exam_id.subject_id;
+            const ay = m.exam_id.academic_year_id;
+            const tm = m.exam_id.term_id;
+            const tMarks = m.exam_id.total_marks || 0;
+            const pct = calculatePercentage(m.marks_obtained, tMarks);
+            const { grade, status } = calculateGrade(pct, setting);
+
+            rows.push(buildCsvRow([
+                student.id_number || student._id.toString(),
+                student.full_name || '',
+                student.class_name || '',
+                ay ? ay.name : '',
+                tm ? tm.name : '',
+                sub ? sub.name : '',
+                sub ? sub.code : '',
+                m.exam_id.name || '',
+                m.exam_id.type || '',
+                m.marks_obtained,
+                tMarks,
+                pct + '%',
+                grade,
+                status,
+                m.remarks || ''
+            ]));
+        }
+
+        const safeFilename = `student_report_${(student.id_number || student._id.toString()).replace(/[^a-zA-Z0-9_-]/g, '_')}.csv`;
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+        res.send(rows.join('\r\n'));
+    } catch (err) {
+        logger.error('Error exporting student report CSV', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// 3. CSV EXPORT: CLASS REPORT
+// GET /api/reports/export/class/:classId/csv
+// RBAC: Admin & Teacher only.
+app.get('/api/reports/export/class/:classId/csv', authenticateJWT, authorizeRoles('admin', 'teacher'), async (req, res) => {
+    try {
+        const cR = validateObjectId(req.params.classId, 'Class ID');
+        if (cR.error) return res.status(400).json({ message: cR.error });
+
+        const classDoc = await Class.findById(cR.value);
+        if (!classDoc) return res.status(404).json({ message: 'Class not found' });
+
+        const studentsInClass = await Student.find({ class_name: classDoc.name }).sort({ full_name: 1 });
+        const studentIds = studentsInClass.map(s => s._id);
+
+        let examFilter = { class_id: classDoc._id };
+        if (req.query.academic_year_id) {
+            const ayR = validateObjectId(req.query.academic_year_id, 'Academic Year ID');
+            if (ayR.error) return res.status(400).json({ message: ayR.error });
+            examFilter.academic_year_id = ayR.value;
+        }
+        if (req.query.term_id) {
+            const tR = validateObjectId(req.query.term_id, 'Term ID');
+            if (tR.error) return res.status(400).json({ message: tR.error });
+            examFilter.term_id = tR.value;
+        }
+        if (req.query.subject_id) {
+            const subR = validateObjectId(req.query.subject_id, 'Subject ID');
+            if (subR.error) return res.status(400).json({ message: subR.error });
+            examFilter.subject_id = subR.value;
+        }
+
+        const exams = await Exam.find(examFilter).populate('subject_id', 'name code');
+        const examIds = exams.map(e => e._id);
+
+        const marks = await Mark.find({ exam_id: { $in: examIds }, student_id: { $in: studentIds } })
+            .populate('exam_id')
+            .populate('student_id');
+
+        const setting = await Setting.findOne();
+
+        const headers = ['Student ID', 'Student Name', 'Class', 'Subject', 'Exam Name', 'Marks Obtained', 'Total Marks', 'Percentage', 'Grade', 'Status'];
+        const rows = [buildCsvRow(headers)];
+
+        for (const m of marks) {
+            if (!m.student_id || !m.exam_id) continue;
+            const sub = exams.find(e => e._id.toString() === m.exam_id._id.toString())?.subject_id;
+            const tMarks = m.exam_id.total_marks || 0;
+            const pct = calculatePercentage(m.marks_obtained, tMarks);
+            const { grade, status } = calculateGrade(pct, setting);
+
+            rows.push(buildCsvRow([
+                m.student_id.id_number || m.student_id._id.toString(),
+                m.student_id.full_name || '',
+                classDoc.name,
+                sub ? sub.name : '',
+                m.exam_id.name || '',
+                m.marks_obtained,
+                tMarks,
+                pct + '%',
+                grade,
+                status
+            ]));
+        }
+
+        const safeFilename = `class_report_${classDoc.name.replace(/[^a-zA-Z0-9_-]/g, '_')}.csv`;
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+        res.send(rows.join('\r\n'));
+    } catch (err) {
+        logger.error('Error exporting class report CSV', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// 4. CSV EXPORT: ATTENDANCE
+// GET /api/reports/export/attendance/csv
+// RBAC: Admin & Teacher only.
+app.get('/api/reports/export/attendance/csv', authenticateJWT, authorizeRoles('admin', 'teacher'), async (req, res) => {
+    try {
+        const studentQuery = {};
+        let className = '';
+        if (req.query.class_id) {
+            const cidR = validateObjectId(req.query.class_id, 'Class ID');
+            if (cidR.error) return res.status(400).json({ message: cidR.error });
+            const cls = await Class.findById(cidR.value);
+            if (!cls) return res.status(404).json({ message: 'Class not found' });
+            studentQuery.class_name = cls.name;
+            className = cls.name;
+        }
+
+        const students = await Student.find(studentQuery);
+        const studentIds = students.map(s => s._id);
+        const studentMap = new Map(students.map(s => [s._id.toString(), s]));
+
+        const attQuery = { student_id: { $in: studentIds } };
+        if (req.query.start_date || req.query.end_date) {
+            attQuery.date = {};
+            if (req.query.start_date) {
+                const sR = validateDateString(req.query.start_date, 'Start Date');
+                if (sR.error) return res.status(400).json({ message: sR.error });
+                attQuery.date.$gte = sR.value;
+            }
+            if (req.query.end_date) {
+                const eR = validateDateString(req.query.end_date, 'End Date');
+                if (eR.error) return res.status(400).json({ message: eR.error });
+                attQuery.date.$lte = eR.value;
+            }
+        }
+        if (req.query.status) {
+            if (!VALID_ATTENDANCE_STATUSES.includes(req.query.status)) {
+                return res.status(400).json({ message: 'Invalid attendance status filter' });
+            }
+            attQuery.status = req.query.status;
+        }
+
+        const records = await Attendance.find(attQuery).sort({ date: -1 });
+
+        const headers = ['Date', 'Student ID', 'Student Name', 'Class', 'Status'];
+        const rows = [buildCsvRow(headers)];
+
+        for (const r of records) {
+            const st = studentMap.get(r.student_id.toString());
+            rows.push(buildCsvRow([
+                r.date,
+                st ? (st.id_number || st._id.toString()) : '',
+                st ? st.full_name : '',
+                st ? st.class_name : '',
+                r.status
+            ]));
+        }
+
+        const safeFilename = `attendance_export_${className ? className.replace(/[^a-zA-Z0-9_-]/g, '_') + '_' : ''}${new Date().toISOString().split('T')[0]}.csv`;
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+        res.send(rows.join('\r\n'));
+    } catch (err) {
+        logger.error('Error exporting attendance CSV', { requestId: req.requestId, error: err.message });
+        res.status(500).json({ error: 'An internal error occurred' });
+    }
+});
+
+// 5. CSV EXPORT: EXAM REPORT
+// GET /api/reports/export/exam/:examId/csv
+// RBAC: Admin & Teacher only.
+app.get('/api/reports/export/exam/:examId/csv', authenticateJWT, authorizeRoles('admin', 'teacher'), async (req, res) => {
+    try {
+        const eR = validateObjectId(req.params.examId, 'Exam ID');
+        if (eR.error) return res.status(400).json({ message: eR.error });
+
+        const exam = await Exam.findById(eR.value)
+            .populate('class_id', 'name')
+            .populate('subject_id', 'name code')
+            .populate('academic_year_id', 'name')
+            .populate('term_id', 'name');
+
+        if (!exam) return res.status(404).json({ message: 'Exam not found' });
+
+        const marks = await Mark.find({ exam_id: eR.value })
+            .populate('student_id', 'full_name id_number class_name')
+            .sort({ marks_obtained: -1 });
+
+        const setting = await Setting.findOne();
+
+        const headers = ['Exam Name', 'Exam Type', 'Exam Date', 'Class', 'Subject', 'Total Marks', 'Student ID', 'Student Name', 'Marks Obtained', 'Percentage', 'Grade', 'Status', 'Remarks'];
+        const rows = [buildCsvRow(headers)];
+
+        for (const m of marks) {
+            const st = m.student_id;
+            const tMarks = exam.total_marks || 0;
+            const pct = calculatePercentage(m.marks_obtained, tMarks);
+            const { grade, status } = calculateGrade(pct, setting);
+
+            rows.push(buildCsvRow([
+                exam.name,
+                exam.type,
+                exam.exam_date,
+                exam.class_id ? exam.class_id.name : '',
+                exam.subject_id ? `${exam.subject_id.name} (${exam.subject_id.code || ''})` : '',
+                tMarks,
+                st ? (st.id_number || st._id.toString()) : '',
+                st ? st.full_name : '',
+                m.marks_obtained,
+                pct + '%',
+                grade,
+                status,
+                m.remarks || ''
+            ]));
+        }
+
+        const safeFilename = `exam_report_${exam.name.replace(/[^a-zA-Z0-9_-]/g, '_')}.csv`;
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+        res.send(rows.join('\r\n'));
+    } catch (err) {
+        logger.error('Error exporting exam CSV', { requestId: req.requestId, error: err.message });
         res.status(500).json({ error: 'An internal error occurred' });
     }
 });
@@ -5952,6 +6699,33 @@ app.put('/api/settings', authenticateJWT, authorizeRoles('admin'), async (req, r
                 if (!termExists) return res.status(400).json({ message: 'Referenced term does not exist' });
                 setting.default_term_id = termR.value;
             }
+        }
+
+        // P5: School Grading Policy Configuration
+        if (req.body.pass_mark_percent !== undefined) {
+            const val = Number(req.body.pass_mark_percent);
+            if (isNaN(val) || val < 0 || val > 100) {
+                return res.status(400).json({ message: 'Passing mark percentage must be a number between 0 and 100' });
+            }
+            setting.pass_mark_percent = val;
+        }
+
+        const gradeFields = ['grade_a_plus_min', 'grade_a_min', 'grade_b_min', 'grade_c_min', 'grade_d_min'];
+        for (const gf of gradeFields) {
+            if (req.body[gf] !== undefined) {
+                const val = Number(req.body[gf]);
+                if (isNaN(val) || val < 0 || val > 100) {
+                    return res.status(400).json({ message: `${gf} must be a number between 0 and 100` });
+                }
+                setting[gf] = val;
+            }
+        }
+
+        if (setting.grade_a_plus_min < setting.grade_a_min ||
+            setting.grade_a_min < setting.grade_b_min ||
+            setting.grade_b_min < setting.grade_c_min ||
+            setting.grade_c_min < setting.grade_d_min) {
+            return res.status(400).json({ message: 'Grade thresholds must follow descending order (A+ >= A >= B >= C >= D)' });
         }
 
         await setting.save();
@@ -6773,7 +7547,7 @@ app.patch('/api/notifications/read-all', authenticateJWT, async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Catch-all — serve frontend SPA for page navigation, 404 for unknown API / data routes
+// Catch-all â€” serve frontend SPA for page navigation, 404 for unknown API / data routes
 // ---------------------------------------------------------------------------
 app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api') || (req.accepts('json') && !req.accepts('html'))) {

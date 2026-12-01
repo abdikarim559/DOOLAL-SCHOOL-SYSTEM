@@ -437,6 +437,56 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- P5 ADVANCED SCHOOL ANALYTICS WIDGET -->
+                    <div class="section-card" id="dashboard-analytics-widget" style="margin-bottom: var(--space-5);">
+                        <div class="section-title" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                            <span><i class="fa-solid fa-chart-line" style="margin-right: 8px; color: #10b981;"></i> Advanced Academic & Enrollment Analytics</span>
+                            <div style="display: flex; gap: 8px; align-items: center;">
+                                <select id="analytics-filter-class" class="table-filter" onchange="app.loadDashboardAnalytics()" style="padding: 4px 8px; font-size: var(--text-xs);">
+                                    <option value="">All Classes</option>
+                                </select>
+                                <button class="btn-secondary btn-sm" onclick="app.loadDashboardAnalytics()" style="padding: 4px 10px; font-size: var(--text-xs);">
+                                    <i class="fa-solid fa-rotate-right"></i> Refresh
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="analytics-grid" id="analytics-dashboard-grid">
+                            <!-- Class Enrollment Breakdown Card -->
+                            <div class="analytics-card">
+                                <div class="analytics-card-header">
+                                    <span class="analytics-card-title"><i class="fa-solid fa-users"></i> Class Enrollment</span>
+                                    <span id="analytics-total-students-badge" class="badge badge-info">0 Students</span>
+                                </div>
+                                <div id="analytics-class-enrollment-list" style="max-height: 220px; overflow-y: auto;">
+                                    <div class="empty-cell" style="padding: 16px; font-size: var(--text-xs);">Loading class enrollment...</div>
+                                </div>
+                            </div>
+
+                            <!-- Attendance Summary Card -->
+                            <div class="analytics-card">
+                                <div class="analytics-card-header">
+                                    <span class="analytics-card-title"><i class="fa-solid fa-clipboard-user"></i> Class Attendance Rates</span>
+                                    <span id="analytics-overall-att-badge" class="badge badge-success">0% Overall</span>
+                                </div>
+                                <div id="analytics-class-attendance-list" style="max-height: 220px; overflow-y: auto;">
+                                    <div class="empty-cell" style="padding: 16px; font-size: var(--text-xs);">Loading attendance rates...</div>
+                                </div>
+                            </div>
+
+                            <!-- Examination Grade Distribution Card -->
+                            <div class="analytics-card">
+                                <div class="analytics-card-header">
+                                    <span class="analytics-card-title"><i class="fa-solid fa-award"></i> Grade Distribution</span>
+                                    <span id="analytics-overall-pass-badge" class="badge badge-neutral">0% Pass Rate</span>
+                                </div>
+                                <div id="analytics-grade-dist-bars">
+                                    <div class="empty-cell" style="padding: 16px; font-size: var(--text-xs);">Loading grade metrics...</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                     </div> <!-- end admin-dashboard-container -->
 
                     <!-- STUDENT DEDICATED DASHBOARD CONTAINER (P4.2) -->
@@ -1232,6 +1282,11 @@
                             <h2 class="view-header-title">Attendance</h2>
                             <p class="view-header-subtitle">Record and manage daily attendance</p>
                         </div>
+                        <div class="header-actions">
+                            <button class="btn-secondary" id="attendance-export-csv-btn" onclick="app.exportAttendanceCsv()">
+                                <i class="fa-solid fa-file-csv" style="color: #10b981;"></i> <span>Export Attendance CSV</span>
+                            </button>
+                        </div>
                     </div>
 
                     <div class="attendance-toolbar" style="display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center;">
@@ -1519,7 +1574,10 @@
                             <p class="view-header-subtitle">Dynamic academic performance reports for students, classes, terms, and exams</p>
                         </div>
                         <div class="header-actions">
-                            <button class="btn-secondary" id="reports-print-btn" onclick="window.print()">
+                            <button class="btn-secondary" id="reports-export-csv-btn" onclick="app.exportCurrentReportCsv()">
+                                <i class="fa-solid fa-file-csv" style="color:#10b981;"></i> <span>Export CSV</span>
+                            </button>
+                            <button class="btn-secondary" id="reports-print-btn" onclick="app.printCurrentReport()">
                                 <i class="fa-solid fa-print"></i> <span>Print Report</span>
                             </button>
                         </div>
@@ -1593,6 +1651,14 @@
 
                     <!-- Report Display Container -->
                     <div class="section-card" id="reports-output-card" style="margin-top:var(--space-4);">
+                        <!-- Print Letterhead for Official Reports -->
+                        <div class="print-letterhead" id="print-letterhead-container">
+                            <h1 id="print-school-name">DOOLAL SCHOOL</h1>
+                            <p id="print-school-motto">Excellence in Education</p>
+                            <p id="print-school-contact">Mogadishu, Somalia | Tel: +252 61 0000000 | admin@school.edu</p>
+                            <div style="margin-top:8px;font-weight:700;letter-spacing:1px;font-size:13px;">OFFICIAL ACADEMIC RECORD</div>
+                        </div>
+
                         <div id="reports-empty-state" class="empty-state">
                             <div class="empty-state-icon">
                                 <i class="fa-solid fa-file-chart-column"></i>
@@ -1663,10 +1729,51 @@
                                         <input type="number" id="setting-min-attendance" min="0" max="100" placeholder="75">
                                     </div>
                                     <div class="form-group">
+                                        <label for="setting-pass-mark">Passing Mark Threshold (%)</label>
+                                        <input type="number" id="setting-pass-mark" min="0" max="100" placeholder="50">
+                                    </div>
+                                </div>
+
+                                <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4);">
+                                    <div class="form-group">
                                         <label for="setting-default-ay">Default Academic Year</label>
-                                        <select id="setting-default-ay">
+                                        <select id="setting-default-ay" onchange="app.onSettingAYChange()">
                                             <option value="">Auto (Active Academic Year)</option>
                                         </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="setting-default-term">Default Term</label>
+                                        <select id="setting-default-term">
+                                            <option value="">Auto (Active Term)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div style="margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--border-primary);">
+                                    <label style="font-size: var(--text-xs); font-weight: 700; color: var(--text-secondary); text-transform: uppercase; display: block; margin-bottom: 8px;">
+                                        <i class="fa-solid fa-award" style="color: #f59e0b; margin-right: 4px;"></i> Grading Policy Minimum Thresholds (%)
+                                    </label>
+                                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: var(--space-2);">
+                                        <div class="form-group">
+                                            <label for="setting-grade-a-plus" style="font-size: 11px;">Grade A+</label>
+                                            <input type="number" id="setting-grade-a-plus" min="0" max="100" placeholder="90" style="padding: 4px 8px; font-size: 12px;">
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="setting-grade-a" style="font-size: 11px;">Grade A</label>
+                                            <input type="number" id="setting-grade-a" min="0" max="100" placeholder="80" style="padding: 4px 8px; font-size: 12px;">
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="setting-grade-b" style="font-size: 11px;">Grade B</label>
+                                            <input type="number" id="setting-grade-b" min="0" max="100" placeholder="70" style="padding: 4px 8px; font-size: 12px;">
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="setting-grade-c" style="font-size: 11px;">Grade C</label>
+                                            <input type="number" id="setting-grade-c" min="0" max="100" placeholder="60" style="padding: 4px 8px; font-size: 12px;">
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="setting-grade-d" style="font-size: 11px;">Grade D</label>
+                                            <input type="number" id="setting-grade-d" min="0" max="100" placeholder="50" style="padding: 4px 8px; font-size: 12px;">
+                                        </div>
                                     </div>
                                 </div>
 

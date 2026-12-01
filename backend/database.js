@@ -2,6 +2,12 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const logger = require('./utils/logger');
 
+// Helper to redact database credentials from error messages before logging
+function sanitizeDbError(msg) {
+    if (typeof msg !== 'string') return 'Database error';
+    return msg.replace(/\/\/[^:]+:[^@]+@/g, '//***:***@');
+}
+
 const connectDB = async () => {
     if (!process.env.MONGO_URI) {
         logger.error('[CONFIG ERROR] MONGO_URI environment variable is missing.');
@@ -12,13 +18,13 @@ const connectDB = async () => {
         logger.info('Connected to MongoDB.');
         initDB();
     } catch (err) {
-        logger.error('Error connecting to database:', { error: err.message, category: 'connection_failure' });
+        logger.error('Error connecting to database:', { error: sanitizeDbError(err.message), category: 'connection_failure' });
         process.exit(1);
     }
 };
 
 mongoose.connection.on('error', (err) => {
-    logger.error('[DATABASE ERROR] Mongoose connection error:', { error: err.message, category: 'connection_error' });
+    logger.error('[DATABASE ERROR] Mongoose connection error:', { error: sanitizeDbError(err.message), category: 'connection_error' });
 });
 
 mongoose.connection.on('disconnected', () => {
@@ -200,7 +206,14 @@ const settingSchema = new mongoose.Schema({
     logo_url: { type: String, default: '', trim: true, maxlength: 500 },
     min_attendance_percent: { type: Number, default: 75, min: 0, max: 100 },
     default_academic_year_id: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicYear', default: null },
-    default_term_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Term', default: null }
+    default_term_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Term', default: null },
+    // P5: School-wide grading policy configuration with safe backward-compatible defaults
+    pass_mark_percent: { type: Number, default: 50, min: 0, max: 100 },
+    grade_a_plus_min: { type: Number, default: 90, min: 0, max: 100 },
+    grade_a_min: { type: Number, default: 80, min: 0, max: 100 },
+    grade_b_min: { type: Number, default: 70, min: 0, max: 100 },
+    grade_c_min: { type: Number, default: 60, min: 0, max: 100 },
+    grade_d_min: { type: Number, default: 50, min: 0, max: 100 }
 }, { timestamps: true });
 
 // 2. Timetable / Class Schedule Schema
